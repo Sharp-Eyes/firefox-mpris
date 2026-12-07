@@ -1,8 +1,8 @@
 {
     "compilerOptions": {
         "target": "ES2022",
-        "module": "ES2022",
-        "moduleResolution": "Bundler",
+        "module": "NodeNext",
+        "moduleResolution": "NodeNext",
         "moduleDetection": "legacy",
 
         "lib": ["ES2022", "DOM", "DOM.Iterable"],
@@ -15,7 +15,11 @@
         "noImplicitReturns": true,
         "noFallthroughCasesInSwitch": true,
         "noUncheckedIndexedAccess": true,
+        "exactOptionalPropertyTypes": true,
         "noEmitOnError": true,
+
+        "rewriteRelativeImportExtensions": true,
+        "verbatimModuleSyntax": true,
 
         "inlineSourceMap": true,
         "inlineSources": true,

@@ -1,3 +1,5 @@
+export {};
+
 const api = browser.mediaControllers;
 
 const trackedPlayers = new Map<TabId, MediaControllerSnapshot>();
@@ -121,7 +123,9 @@ interface MediaDebug {
     ): Promise<void>;
 }
 
-declare var mediaDebug: MediaDebug;
+declare global {
+    var mediaDebug: MediaDebug;
+}
 
 globalThis.mediaDebug = {
     snapshots: trackedPlayers,
