@@ -41,7 +41,7 @@ this.mediaControllers = class extends ExtensionAPI {
                 return null;
             }
 
-            if (!tab || tab.incognito) {
+            if (!tab || tab.incognito || tab.discarded) {
                 return null;
             }
 

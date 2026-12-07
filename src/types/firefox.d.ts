@@ -58,6 +58,7 @@ interface FirefoxNativeTab {
 interface FirefoxExtensionTab {
     readonly nativeTab: FirefoxNativeTab;
     readonly incognito: boolean;
+    readonly discarded: boolean;
 }
 
 interface FirefoxTabManager {
