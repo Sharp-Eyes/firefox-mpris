@@ -69,6 +69,27 @@ async function requestSync(): Promise<void> {
     return syncTask;
 }
 
+function registerTabListeners(): void {
+    browser.tabs.onCreated.addListener(requestSync);
+    browser.tabs.onRemoved.addListener(requestSync);
+    browser.tabs.onAttached.addListener(requestSync);
+    browser.tabs.onActivated.addListener(requestSync);
+
+    browser.tabs.onUpdated.addListener(
+        (_tabId, changeInfo) => {
+            if (
+                changeInfo.status !== undefined
+                || changeInfo.discarded !== undefined
+                || changeInfo.audible !== undefined
+                || changeInfo.url !== undefined
+            ) {
+                requestSync();
+            }
+        }
+    );
+}
+
+
 function listPlayers(): MediaControllerSnapshot[] {
     const players = [...trackedPlayers.values()].filter(controller => controller.active);
 
@@ -116,11 +137,14 @@ async function main(): Promise<void> {
 
     console.log("[Firefox MPRIS]", info);
 
+    // Subscribe to controller events before discovery.
     api.onChanged.addListener(handleUpdate);
 
-    await requestSync();
+    // Subscribe to tab changes before enumerating tabs.
+    registerTabListeners();
 
-    setInterval(() => { void requestSync(); }, 1000);
+    // Discover already existing controllers.
+    await requestSync();
 
     console.log("[Firefox MPRIS] Monitoring media controllers");
 }
