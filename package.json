@@ -1,0 +1,26 @@
+{
+  "name": "firefox-mpris",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev": "web-ext run --source-dir extension",
+    "lint": "web-ext lint --source-dir extension",
+    "build": "web-ext build --source-dir extension",
+    "compile": "tsc",
+    "watch": "tsc --watch",
+    "typecheck": "tsc --noEmit",
+    "predev": "npm run compile",
+    "prebuild": "npm run compile",
+    "prelint": "npm run compile"
+  },
+  "keywords": [],
+  "type": "commonjs",
+  "private": true,
+  "devDependencies": {
+    "@types/firefox-webext-browser": "^143.0.1",
+    "typescript": "^7.0.2",
+    "web-ext": "^10.9.0"
+  }
+}

@@ -1,0 +1,30 @@
+{
+    "manifest_version": 2,
+    "name": "Firefox MPRIS",
+    "version": "0.1.0",
+    "description": "Exposes individual Firefox media controllers.",
+
+    "browser_specific_settings": {
+        "gecko": {
+            "id": "firefox-mpris@local.dev"
+        }
+    },
+
+    "incognito": "not_allowed",
+
+    "background": {
+        "scripts": ["background.js"],
+        "persistent": true
+    },
+
+    "experiment_apis": {
+        "mediaControllers": {
+            "schema": "experiments/mediaControllers/schema.json",
+            "parent": {
+                "scopes": ["addon_parent"],
+                "paths": [["mediaControllers"]],
+                "script": "experiments/mediaControllers/api.js"
+            }
+        }
+    }
+}

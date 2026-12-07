@@ -1,0 +1,71 @@
+[
+    {
+        "namespace": "mediaControllers",
+        "description": "Access Firefox's native media controllers.",
+
+        "functions": [
+            {
+                "name": "ping",
+                "type": "function",
+                "async": true,
+                "parameters": []
+            },
+            {
+                "name": "syncTabs",
+                "type": "function",
+                "async": true,
+                "parameters": [
+                    {
+                        "name": "tabIds",
+                        "type": "array",
+                        "items": {
+                            "type": "integer"
+                        }
+                    }
+                ]
+            },
+            {
+                "name": "command",
+                "type": "function",
+                "async": true,
+                "parameters": [
+                    {
+                        "name": "tabId",
+                        "type": "integer"
+                    },
+                    {
+                        "name": "action",
+                        "type": "string",
+                        "enum": [
+                            "play",
+                            "pause",
+                            "playPause",
+                            "stop",
+                            "nextTrack",
+                            "previousTrack",
+                            "seekTo"
+                        ]
+                    },
+                    {
+                        "name": "position",
+                        "type": "number",
+                        "optional": true
+                    }
+                ]
+            }
+        ],
+
+        "events": [
+            {
+                "name": "onChanged",
+                "type": "function",
+                "parameters": [
+                    {
+                        "name": "update",
+                        "type": "any"
+                    }
+                ]
+            }
+        ]
+    }
+]
