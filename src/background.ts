@@ -2,7 +2,21 @@ const api = browser.mediaControllers;
 
 const trackedPlayers = new Map<TabId, MediaControllerSnapshot>();
 
-let syncing = false;
+let syncRequested = false;
+let syncTask: Promise<void> | undefined = undefined;
+
+async function reconcileTabs(): Promise<void> {
+    const tabs = await browser.tabs.query({});
+
+    const tabIds = tabs
+        .filter(tab => !tab.incognito && !tab.discarded)
+        .map(tab => tab.id)
+        .filter((id): id is TabId => typeof id === "number" && Number.isInteger(id));
+
+    console.debug(`[Firefox MPRIS] Reconciling ${tabIds.length} tabs`);
+
+    await api.syncTabs(tabIds);
+}
 
 function handleUpdate(update: ControllerUpdate): void {
     if (update.type === "removed") {
@@ -25,27 +39,34 @@ function handleUpdate(update: ControllerUpdate): void {
     }
 }
 
-async function syncTabs(): Promise<void> {
-    if (syncing) {
-        return;
+async function requestSync(): Promise<void> {
+    syncRequested = true;
+
+    // Only start a sync task if one isn't already running. Requests received
+    // during a sync are coalesced into a single worker, rather than starting
+    // multiple parallel tasks.
+    if (syncTask) {
+        return syncTask;
     }
 
-    syncing = true;
+    syncTask = Promise.resolve().then(async () => {
+        try {
+            while (syncRequested) {
+                syncRequested = false;
 
-    try {
-        const tabs = await browser.tabs.query({});
+                try {
+                    await reconcileTabs();
+                } catch (error) {
+                    console.error("[Firefox MPRIS] Tab discovery failed", error);
+                }
+            }
 
-        const tabIds = tabs
-            .filter(tab => !tab.incognito)
-            .map(tab => tab.id)
-            .filter((id): id is TabId => typeof id === "number" && Number.isInteger(id));
+        } finally {
+            syncTask = undefined;
+        }
+    });
 
-        await api.syncTabs(tabIds);
-    } catch (error) {
-        console.error("[Firefox MPRIS] Tab discovery failed", error);
-    } finally {
-        syncing = false;
-    }
+    return syncTask;
 }
 
 function listPlayers(): MediaControllerSnapshot[] {
@@ -70,7 +91,7 @@ interface MediaDebug {
 
     listPlayers(): MediaControllerSnapshot[];
 
-    syncTabs(): Promise<void>;
+    requestSync(): Promise<void>;
 
     command(
         tabId: TabId,
@@ -84,7 +105,7 @@ declare var mediaDebug: MediaDebug;
 globalThis.mediaDebug = {
     snapshots: trackedPlayers,
     listPlayers,
-    syncTabs,
+    requestSync,
     command: (tabId, action, position) => api.command(tabId, action, position)
 };
 
@@ -97,9 +118,9 @@ async function main(): Promise<void> {
 
     api.onChanged.addListener(handleUpdate);
 
-    await syncTabs();
+    await requestSync();
 
-    setInterval(() => { void syncTabs(); }, 1000);
+    setInterval(() => { void requestSync(); }, 1000);
 
     console.log("[Firefox MPRIS] Monitoring media controllers");
 }
