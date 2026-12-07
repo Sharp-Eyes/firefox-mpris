@@ -136,14 +136,19 @@ this.mediaControllers = class extends ExtensionAPI {
 
         function watch(tabId: TabId, controller: FirefoxMediaController): void {
             const listener: EventListener = event => {
+                // Ignore events from stale subscriptions.
+                if (watched.get(tabId)?.listener !== listener) {
+                    return
+                }
+
                 emit(snapshot(tabId, controller, event));
             };
+
+            watched.set(tabId, {controller, listener});
 
             for (const event of CONTROLLER_EVENTS) {
                 controller.addEventListener(event, listener);
             }
-
-            watched.set(tabId, {controller, listener});
 
             emit(snapshot(tabId, controller));
         }
@@ -155,14 +160,14 @@ this.mediaControllers = class extends ExtensionAPI {
                 return;
             }
 
+            watched.delete(tabId);
+
             for (const event of CONTROLLER_EVENTS) {
                 entry.controller.removeEventListener(
                     event,
                     entry.listener
                 );
             }
-
-            watched.delete(tabId);
 
             if (notify) {
                 emit({
