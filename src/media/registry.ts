@@ -1,9 +1,6 @@
 import type { PlayerState } from "./state.ts";
 
-import {
-    positionAt,
-    setAdvancing
-} from "./position.ts";
+import { positionAt, setAdvancing } from "./position.ts";
 
 function nonNegative(value: number | null): number | null {
     return (value !== null && Number.isFinite(value) && value >= 0)

@@ -1,8 +1,12 @@
-export {};
+import type { PlayerState } from "./media/state.ts";
+
+import { PlayerRegistry } from "./media/registry.ts";
+import { positionAt } from "./media/position.ts";
 
 const api = browser.mediaControllers;
 
 const trackedPlayers = new Map<TabId, MediaControllerSnapshot>();
+const registry = new PlayerRegistry();
 
 let syncRequested = false;
 let syncTask: Promise<void> | undefined = undefined;
@@ -21,6 +25,10 @@ async function reconcileTabs(): Promise<void> {
 }
 
 function handleUpdate(update: ControllerUpdate): void {
+    const now = performance.now() / 1000;
+
+    registry.apply(update, now);
+
     if (update.type === "removed") {
         const previous = trackedPlayers.get(update.tabId);
 
@@ -92,17 +100,25 @@ function registerTabListeners(): void {
 }
 
 
-function listPlayers(): MediaControllerSnapshot[] {
-    const players = [...trackedPlayers.values()].filter(controller => controller.active);
+function listPlayers(): PlayerState[] {
+    const players = registry.values();
+    const now = performance.now() / 1000;
 
     console.table(
-        players.map(controller => ({
-            tabId: controller.tabId,
-            controllerId: controller.controllerId,
-            title: controller.metadata?.title,
-            artist: controller.metadata?.artist,
-            state: controller.playbackState,
-            audible: controller.audible
+        players.map(player => ({
+            tabId: player.tabId,
+            controllerId: player.controllerId,
+            trackGeneration: player.trackGeneration,
+
+            title: player.metadata?.title,
+            artist: player.metadata?.artist,
+
+            state: player.playbackState,
+            audible: player.audible,
+
+            duration: player.duration,
+
+            position: positionAt(player.positionAnchor, now, player.duration)
         }))
     );
 
@@ -112,7 +128,8 @@ function listPlayers(): MediaControllerSnapshot[] {
 interface MediaDebug {
     snapshots: ReadonlyMap<TabId, MediaControllerSnapshot>;
 
-    listPlayers(): MediaControllerSnapshot[];
+    listPlayers(): PlayerState[];
+    getPlayer(tabId: number): PlayerState | undefined;
 
     requestSync(): Promise<void>;
 
@@ -130,6 +147,7 @@ declare global {
 globalThis.mediaDebug = {
     snapshots: trackedPlayers,
     listPlayers,
+    getPlayer: tabId => registry.get(tabId),
     requestSync,
     command: (tabId, action, position) => api.command(tabId, action, position)
 };
