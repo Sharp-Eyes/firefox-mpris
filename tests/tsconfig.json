@@ -12,6 +12,7 @@
     },
 
     "include": [
+        "../src/types/protocol.d.ts",
         "../src/media/**/*.ts",
         "../tests/**/*.ts"
     ]

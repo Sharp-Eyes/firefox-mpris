@@ -2,14 +2,9 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import {
-    positionAt,
-    setAdvancing
-} from "../src/media/position.ts";
+import { positionAt, setAdvancing } from "../src/media/position.ts";
 
-import type {
-    PlaybackAnchor
-} from "../src/media/position.ts";
+import type { PlaybackAnchor } from "../src/media/position.ts";
 
 const anchor: PlaybackAnchor = {
     position: 10.0,
