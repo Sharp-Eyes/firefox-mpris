@@ -30,7 +30,7 @@ this.mediaControllers = class extends ExtensionAPI {
 
         const watched = new Map<TabId, WatchedController>();
 
-        let eventSink: FirefoxEventFire<ControllerUpdate> | null = null;
+        const eventSinks = new Set<FirefoxEventFire<ControllerUpdate>>();
 
         function getController(tabId: TabId): FirefoxMediaController | null {
             let tab: FirefoxExtensionTab | undefined;
@@ -125,13 +125,11 @@ this.mediaControllers = class extends ExtensionAPI {
         }
 
         function emit(update: ControllerUpdate): void {
-            if (!eventSink) {
-                return;
+            for (const sink of eventSinks) {
+                void sink.async(update).catch(error => {
+                    console.error("[Firefox MPRIS] Event delivery failed", error);
+                });
             }
-
-            void eventSink.async(update).catch(error => {
-                console.error("[Firefox MPRIS] Event delivery failed", error);
-            });
         }
 
         function watch(tabId: TabId, controller: FirefoxMediaController): void {
@@ -179,7 +177,7 @@ this.mediaControllers = class extends ExtensionAPI {
         }
 
         function reconcileTabs(tabIds: TabId[]): void {
-            if (!eventSink) {
+            if (eventSinks.size === 0) {
                 return;
             }
 
@@ -288,13 +286,15 @@ this.mediaControllers = class extends ExtensionAPI {
                     name: "mediaControllers.onChanged",
 
                     register: fire => {
-                        eventSink = fire;
+                        eventSinks.add(fire);
 
                         return () => {
-                            eventSink = null;
+                            eventSinks.delete(fire);
 
-                            for (const tabId of watched.keys()) {
-                                unwatch(tabId, false);
+                            if (eventSinks.size === 0) {
+                                for (const tabId of watched.keys()) {
+                                    unwatch(tabId, false);
+                                }
                             }
                         };
                     }
