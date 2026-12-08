@@ -1,7 +1,9 @@
 import type { PlayerState } from "./media/state.ts";
+import type { MprisSnapshot } from "./mpris/types.ts";
 
 import { PlayerRegistry } from "./media/registry.ts";
 import { positionAt } from "./media/position.ts";
+import { serializePlayer } from "./mpris/snapshot.ts";
 
 const api = browser.mediaControllers;
 
@@ -125,11 +127,22 @@ function listPlayers(): PlayerState[] {
     return players;
 }
 
+function listMprisPlayers(): Array<{playerId: TabId, snapshot: MprisSnapshot}> {
+    const now = performance.now() / 1000;
+
+    return registry.values().map(player => ({
+        playerId: player.tabId,
+        snapshot: serializePlayer(player, now)
+    }));
+}
+
 interface MediaDebug {
     snapshots: ReadonlyMap<TabId, MediaControllerSnapshot>;
 
     listPlayers(): PlayerState[];
     getPlayer(tabId: number): PlayerState | undefined;
+
+    listMprisPlayers(): Array<{playerId: TabId, snapshot: MprisSnapshot}>;
 
     requestSync(): Promise<void>;
 
@@ -148,6 +161,7 @@ globalThis.mediaDebug = {
     snapshots: trackedPlayers,
     listPlayers,
     getPlayer: tabId => registry.get(tabId),
+    listMprisPlayers,
     requestSync,
     command: (tabId, action, position) => api.command(tabId, action, position)
 };
