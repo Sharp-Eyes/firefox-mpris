@@ -15,6 +15,7 @@ export interface PlayerState {
      * the same track over and over.
      * */ 
     readonly trackGeneration: number;
+    readonly positionRevision: number;
 
     readonly metadata: TrackMetadata | null;
     readonly duration: number | null;

@@ -59,6 +59,7 @@ export function reconcile(
     let duration = newTrack ? null : old.duration;
     let positionAnchor = newTrack ? null : old.positionAnchor;
     let lastReportedPosition = newTrack ? null : old.lastReportedPosition;
+    let positionRevision = newTrack ? 0 : old.positionRevision;
 
     const advancing = update.playing && update.playbackState === "playing";
 
@@ -72,13 +73,30 @@ export function reconcile(
         const rate = sample.playbackRate;
         const nextDuration = nonNegative(sample.duration);
 
-        if (position === null || !Number.isFinite(rate) || rate === 0
-        ) {
+        if (position === null || !Number.isFinite(rate) || rate === 0) {
             positionAnchor = null;
             lastReportedPosition = null;
 
-          } else if (!positionAnchor || position !== lastReportedPosition) {
+        } else if (!positionAnchor || position !== lastReportedPosition) {
             // A new raw value, or the first observation of this track.
+            const estimated = positionAt(
+                positionAnchor,
+                now,
+                duration
+            );
+
+            const reported = Math.min(
+                position,
+                nextDuration ?? Infinity
+            );
+
+            if (
+                estimated !== null &&
+                reported !== estimated
+            ) {
+                positionRevision++;
+            }
+
             positionAnchor = {
                 position: Math.min(position, nextDuration ?? Infinity),
                 playbackRate: rate,
@@ -110,6 +128,7 @@ export function reconcile(
         tabId: update.tabId,
         controllerId: update.controllerId,
         trackGeneration,
+        positionRevision,
 
         metadata,
         duration,
