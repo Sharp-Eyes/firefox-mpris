@@ -7,9 +7,10 @@ declare namespace browser.mediaControllers {
 
     function command(
         tabId: TabId,
+        controllerId: ControllerId,
         action: MediaCommand,
-        position?: number
-    ): Promise<void>;
+        value?: number
+    ): Promise<boolean>;
 
     const onChanged: WebExtEvent<(update: ControllerUpdate) => void>;
 }

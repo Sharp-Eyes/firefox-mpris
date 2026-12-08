@@ -31,7 +31,10 @@ type MediaCommand =
     | "stop"
     | "nextTrack"
     | "previousTrack"
-    | "seekTo";
+    | "focus"
+    | "seekTo"
+    | "seekForward"
+    | "seekBackward";
 
 type ControllerEventName =
     | "activated"
@@ -103,7 +106,8 @@ interface MediaControllerMethods {
 
     command(
         tabId: TabId,
+        controllerId: ControllerId,
         action: MediaCommand,
-        position?: number
-    ): Promise<void>;
+        value?: number
+    ): Promise<boolean>;
 }

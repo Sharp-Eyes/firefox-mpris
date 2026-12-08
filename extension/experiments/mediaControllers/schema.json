@@ -34,6 +34,10 @@
                         "type": "integer"
                     },
                     {
+                        "name": "controllerId",
+                        "type": "number"
+                    },
+                    {
                         "name": "action",
                         "type": "string",
                         "enum": [
@@ -43,11 +47,14 @@
                             "stop",
                             "nextTrack",
                             "previousTrack",
-                            "seekTo"
+                            "focus",
+                            "seekTo",
+                            "seekForward",
+                            "seekBackward"
                         ]
                     },
                     {
-                        "name": "position",
+                        "name": "value",
                         "type": "number",
                         "optional": true
                     }

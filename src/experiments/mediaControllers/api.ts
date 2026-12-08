@@ -209,13 +209,37 @@ this.mediaControllers = class extends ExtensionAPI {
 
         async function command(
             tabId: TabId,
+            controllerId: ControllerId,
             action: MediaCommand,
-            position?: number | null
-        ): Promise<void> {
+            value?: number | null
+        ): Promise<boolean> {
             const controller = getController(tabId);
 
-            if (!controller?.isActive) {
-                throw new Error(`No active controller for tab ${tabId}`);
+            if (!controller || !controller.isActive || controller.id !== controllerId) {
+                return false;
+            }
+
+            // Resolve toggling against the live controller.
+            if (action === "playPause") {
+                action = (controller.isPlaying && controller.playbackState === "playing")
+                    ? "pause"
+                    : "play";
+            }
+
+            const keys: Record<typeof action, MediaControlKey> = {
+                play: "play",
+                pause: "pause",
+                stop: "stop",
+                nextTrack: "nexttrack",
+                previousTrack: "previoustrack",
+                focus: "focus",
+                seekTo: "seekto",
+                seekForward: "seekforward",
+                seekBackward: "seekbackward"
+            };
+
+            if (!controller.supportedKeys.includes(keys[action])) {
+                return false;
             }
 
             switch (action) {
@@ -225,14 +249,6 @@ this.mediaControllers = class extends ExtensionAPI {
 
                 case "pause":
                     controller.pause("user");
-                    break;
-
-                case "playPause":
-                    if (controller.playbackState === "playing") {
-                        controller.pause("user");
-                    } else {
-                        controller.play();
-                    }
                     break;
 
                 case "stop":
@@ -247,20 +263,22 @@ this.mediaControllers = class extends ExtensionAPI {
                     controller.prevTrack();
                     break;
 
-                case "seekTo":
-                    if (typeof position !== "number"
-                        || !Number.isFinite(position)
-                        || position < 0
-                    ) {
-                        throw new Error("Invalid seek position");
-                    }
-
-                    controller.seekTo(position);
+                case "focus":
+                    controller.focus();
                     break;
 
-                default:
-                    throw new Error(`Unsupported action: ${action}`);
+                case "seekTo":
+                case "seekForward":
+                case "seekBackward":
+                    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+                        throw new RangeError("Invalid seek argument");
+                    }
+
+                    controller[action](value);
+                    break;
             }
+
+            return true;
         }
 
         const methods = {

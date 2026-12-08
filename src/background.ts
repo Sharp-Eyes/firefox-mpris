@@ -1,9 +1,11 @@
 import type { PlayerState } from "./media/state.ts";
 import type { MprisSnapshot } from "./mpris/types.ts";
+import type { MprisMethodCall } from "./mpris/commands.ts";
 
 import { PlayerRegistry } from "./media/registry.ts";
 import { positionAt } from "./media/position.ts";
 import { serializePlayer } from "./mpris/snapshot.ts";
+import { executeMethod } from "./mpris/commands.ts";
 
 const api = browser.mediaControllers;
 
@@ -136,6 +138,19 @@ function listMprisPlayers(): Array<{playerId: TabId, snapshot: MprisSnapshot}> {
     }));
 }
 
+function callMpris(
+    tabId: TabId,
+    call: MprisMethodCall
+): Promise<"dispatched" | "ignored"> {
+
+    return executeMethod(
+        registry.get(tabId),
+        call,
+        performance.now() / 1000,
+        api
+    );
+}
+
 interface MediaDebug {
     snapshots: ReadonlyMap<TabId, MediaControllerSnapshot>;
 
@@ -143,6 +158,7 @@ interface MediaDebug {
     getPlayer(tabId: number): PlayerState | undefined;
 
     listMprisPlayers(): Array<{playerId: TabId, snapshot: MprisSnapshot}>;
+    callMpris(tabId: TabId, call: MprisMethodCall): Promise<"dispatched" | "ignored">;
 
     requestSync(): Promise<void>;
 
@@ -150,7 +166,7 @@ interface MediaDebug {
         tabId: TabId,
         action: MediaCommand,
         position?: number
-    ): Promise<void>;
+    ): Promise<boolean>;
 }
 
 declare global {
@@ -162,8 +178,17 @@ globalThis.mediaDebug = {
     listPlayers,
     getPlayer: tabId => registry.get(tabId),
     listMprisPlayers,
+    callMpris,
     requestSync,
-    command: (tabId, action, position) => api.command(tabId, action, position)
+    command: async (tabId, action, position?) => {
+        const player = registry.get(tabId);
+
+        if (!player) {
+            return false;
+        }
+        
+        return api.command(tabId, player.controllerId, action, position);
+    }
 };
 
 async function main(): Promise<void> {
