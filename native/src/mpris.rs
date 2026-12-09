@@ -1,5 +1,6 @@
 use serde::Deserialize;
-use zbus::{Connection, connection::Builder, interface};
+use zbus::{Connection, connection::Builder, interface, zvariant::{OwnedObjectPath, Value}};
+use std::collections::HashMap;
 
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 
@@ -17,10 +18,32 @@ impl Root {
     }
 }
 
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+struct Metadata {
+    #[serde(rename = "mpris:trackid")]
+    track_id: OwnedObjectPath,
+
+    #[serde(rename = "mpris:length")]
+    length: Option<i64>,
+
+    #[serde(rename = "mpris:artUrl")]
+    art_url: Option<String>,
+
+    #[serde(rename = "xesam:title")]
+    title: Option<String>,
+
+    #[serde(rename = "xesam:artist")]
+    artist: Option<Vec<String>>,
+
+    #[serde(rename = "xesam:album")]
+    album: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Player {
     playback_status: PlaybackStatus,
+    metadata: Metadata,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +67,53 @@ impl Player {
     #[zbus(property(emits_changed_signal = "const"))]
     fn can_control(&self) -> bool {
         false
+    }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn metadata(&self) -> HashMap<String, Value<'static>> {
+        let mut values = HashMap::new();
+
+        values.insert(
+            "mpris:trackid".into(),
+            Value::from(self.metadata.track_id.clone()),
+        );
+
+        if let Some(length) = self.metadata.length {
+            values.insert(
+                "mpris:length".into(),
+                Value::from(length),
+            );
+        }
+
+        if let Some(art_url) = &self.metadata.art_url {
+            values.insert(
+                "mpris:artUrl".into(),
+                Value::from(art_url.clone()),
+            );
+        }
+
+        if let Some(title) = &self.metadata.title {
+            values.insert(
+                "xesam:title".into(),
+                Value::from(title.clone()),
+            );
+        }
+
+        if let Some(artist) = &self.metadata.artist {
+            values.insert(
+                "xesam:artist".into(),
+                Value::from(artist.clone()),
+            );
+        }
+
+        if let Some(album) = &self.metadata.album {
+            values.insert(
+                "xesam:album".into(),
+                Value::from(album.clone()),
+            );
+        }
+
+        values
     }
 }
 
