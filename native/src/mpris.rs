@@ -55,7 +55,7 @@ enum PlaybackStatus {
 
 #[interface(name = "org.mpris.MediaPlayer2.Player")]
 impl Player {
-    #[zbus(property(emits_changed_signal = "false"))]
+    #[zbus(property)]
     fn playback_status(&self) -> &str {
         match self.playback_status {
             PlaybackStatus::Playing => "Playing",
@@ -69,7 +69,7 @@ impl Player {
         false
     }
 
-    #[zbus(property(emits_changed_signal = "false"))]
+    #[zbus(property)]
     fn metadata(&self) -> HashMap<String, Value<'static>> {
         let mut values = HashMap::new();
 
@@ -151,7 +151,23 @@ pub async fn update(
         .interface::<_, Player>(OBJECT_PATH)
         .await?;
 
-    *interface.get_mut().await = snapshot.player;
+    // "Lock" the player to ensure atomicity of event updates.
+    let mut player = interface.get_mut().await;
+
+    let playback_status_changed = player.playback_status != snapshot.player.playback_status;
+    let metadata_changed = player.metadata != snapshot.player.metadata;
+
+    *player = snapshot.player;
+
+    // Actually emit update signals.
+    // TODO: These could be batched.
+    if playback_status_changed {
+        player.playback_status_changed(interface.signal_emitter()).await?;
+    }
+
+    if metadata_changed {
+        player.metadata_changed(interface.signal_emitter()).await?;
+    }
 
     Ok(())
 }
