@@ -1,8 +1,8 @@
 mod framing;
+mod mpris;
 
 use framing::{read_message, write_message};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{collections::HashMap, io};
 use tokio;
 
@@ -23,7 +23,7 @@ enum ExtensionMessage {
     },
     PlayerUpdated {
         player_id: u64,
-        snapshot: Value, // TODO: fuck this
+        snapshot: mpris::Snapshot,
         signals: Vec<SeekedSignal>,
     },
     PlayerRemoved {
@@ -47,8 +47,7 @@ enum HostMessage {
 async fn main() -> io::Result<()> {
     let mut input = tokio::io::stdin();
     let mut output = tokio::io::stdout();
-
-    let mut players = HashMap::<u64, Value>::new();
+    let mut players = HashMap::<u64, zbus::Connection>::new();
 
     // Try receiving Hello message.
     let Some(ExtensionMessage::Hello {
@@ -72,9 +71,7 @@ async fn main() -> io::Result<()> {
     // Proper Hello received, acknowledge with Ready.
     write_message(
         &mut output,
-        &HostMessage::Ready {
-            version: PROTOCOL_VERSION,
-        },
+        &HostMessage::Ready {version: PROTOCOL_VERSION},
     ).await?;
 
     eprintln!("[Firefox MPRIS/Native] Connected: {instance_id}");
@@ -87,12 +84,24 @@ async fn main() -> io::Result<()> {
                 snapshot,
                 signals,
             } => {
-                let previous = players.insert(player_id, snapshot);
+                if let Some(connection) = players.get(&player_id) {
+                    mpris::update(connection, snapshot)
+                        .await
+                        .map_err(io::Error::other)?;
 
-                if previous.is_none() {
-                    eprintln!("[Firefox MPRIS/Native] Added player {player_id}");
+                    eprintln!("[MPRIS] Updated player {player_id}");
                 } else {
-                    eprintln!("[Firefox MPRIS/Native] Updated player {player_id}");
+                    let connection = mpris::register(
+                        &instance_id,
+                        player_id,
+                        snapshot,
+                    )
+                    .await
+                    .map_err(io::Error::other)?;
+
+                    players.insert(player_id, connection);
+
+                    eprintln!("[MPRIS] Registered player {player_id}");
                 }
 
                 for signal in signals {
@@ -107,8 +116,11 @@ async fn main() -> io::Result<()> {
             }
 
             ExtensionMessage::PlayerRemoved { player_id } => {
-                players.remove(&player_id);
-                eprintln!("[Firefox MPRIS/Native] Removed player {player_id}");
+                if let Some(connection) = players.remove(&player_id) {
+                    connection.close().await.map_err(io::Error::other)?;
+
+                    eprintln!("[MPRIS] Removed player {player_id}");
+                }
             }
 
             // We're shy so we explode if another person says hello :(
