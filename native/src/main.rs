@@ -4,6 +4,7 @@ use framing::{read_message, write_message};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::HashMap, io};
+use tokio;
 
 // NOTE: Firefox communicates over stdout, so we log over stderr.
 
@@ -22,7 +23,7 @@ enum ExtensionMessage {
     },
     PlayerUpdated {
         player_id: u64,
-        snapshot: Value,  // TODO: fuck this
+        snapshot: Value, // TODO: fuck this
         signals: Vec<SeekedSignal>,
     },
     PlayerRemoved {
@@ -42,9 +43,10 @@ enum HostMessage {
     Ready { version: u32 },
 }
 
-fn main() -> io::Result<()> {
-    let mut input = io::stdin().lock();
-    let mut output = io::stdout().lock();
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> io::Result<()> {
+    let mut input = tokio::io::stdin();
+    let mut output = tokio::io::stdout();
 
     let mut players = HashMap::<u64, Value>::new();
 
@@ -52,7 +54,7 @@ fn main() -> io::Result<()> {
     let Some(ExtensionMessage::Hello {
         version,
         instance_id,
-    }) = read_message(&mut input)?
+    }) = read_message(&mut input).await?
     else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -73,12 +75,12 @@ fn main() -> io::Result<()> {
         &HostMessage::Ready {
             version: PROTOCOL_VERSION,
         },
-    )?;
+    ).await?;
 
     eprintln!("[Firefox MPRIS/Native] Connected: {instance_id}");
 
     // Handle actual messages.
-    while let Some(message) = read_message(&mut input)? {
+    while let Some(message) = read_message(&mut input).await? {
         match message {
             ExtensionMessage::PlayerUpdated {
                 player_id,
