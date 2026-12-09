@@ -3,6 +3,9 @@
     "name": "Firefox MPRIS",
     "version": "0.1.0",
     "description": "Exposes individual Firefox media controllers.",
+    "permissions": [
+        "nativeMessaging"
+    ],
 
     "browser_specific_settings": {
         "gecko": {
