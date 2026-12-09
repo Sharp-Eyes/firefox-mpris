@@ -4,13 +4,28 @@ import type { MprisMethodCall } from "./mpris/commands.ts";
 
 import { PlayerRegistry } from "./media/registry.ts";
 import { positionAt } from "./media/position.ts";
-import { serializePlayer } from "./mpris/snapshot.ts";
+import { serializePlayer, seekedSignal } from "./mpris/snapshot.ts";
 import { executeMethod } from "./mpris/commands.ts";
+import { NativeConnection } from "./bridge/connection.ts";
+import type { PlayerMessage } from "./bridge/protocol.ts";
 
 const api = browser.mediaControllers;
 
 const trackedPlayers = new Map<TabId, MediaControllerSnapshot>();
 const registry = new PlayerRegistry();
+
+const nativeConnection = new NativeConnection(() => {
+    const now = performance.now() / 1000;
+
+    for (const player of registry.values()) {
+        nativeConnection.send({
+            type: "playerUpdated",
+            playerId: player.tabId,
+            snapshot: serializePlayer(player, now),
+            signals: []
+        });
+    }
+});
 
 let syncRequested = false;
 let syncTask: Promise<void> | undefined = undefined;
@@ -31,7 +46,34 @@ async function reconcileTabs(): Promise<void> {
 function handleUpdate(update: ControllerUpdate): void {
     const now = performance.now() / 1000;
 
-    registry.apply(update, now);
+    const playerState = registry.get(update.tabId);
+    const updatedState = registry.apply(update, now);
+
+    if (updatedState !== playerState) {
+        let message: PlayerMessage;
+
+        if (updatedState === undefined) {
+            message = {
+                type: "playerRemoved",
+                playerId: update.tabId
+            }
+
+        } else {
+            const snapshot = serializePlayer(updatedState, now);
+            const signal = seekedSignal(playerState, updatedState, snapshot);
+
+            message = {
+                type: "playerUpdated",
+                playerId: updatedState.tabId,
+                snapshot,
+                signals: signal === undefined
+                    ? []
+                    : [signal]
+            }
+        }
+
+        nativeConnection.send(message);
+    }
 
     if (update.type === "removed") {
         const previous = trackedPlayers.get(update.tabId);
@@ -153,7 +195,8 @@ function callMpris(
 
 interface MediaDebug {
     snapshots: ReadonlyMap<TabId, MediaControllerSnapshot>;
-
+    bridge: NativeConnection;
+    
     listPlayers(): PlayerState[];
     getPlayer(tabId: number): PlayerState | undefined;
 
@@ -175,6 +218,8 @@ declare global {
 
 globalThis.mediaDebug = {
     snapshots: trackedPlayers,
+    bridge: nativeConnection,
+
     listPlayers,
     getPlayer: tabId => registry.get(tabId),
     listMprisPlayers,
@@ -208,6 +253,13 @@ async function main(): Promise<void> {
     await requestSync();
 
     console.log("[Firefox MPRIS] Monitoring media controllers");
+
+    // Start native bridge.
+    try {
+        nativeConnection.start();
+    } catch (error) {
+        console.error("[MPRIS Bridge] Startup failed", error);
+    }
 }
 
 void main().catch(error => {

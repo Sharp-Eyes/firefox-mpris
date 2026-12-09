@@ -8,6 +8,12 @@ export class NativeConnection {
     private readonly instanceId = crypto.randomUUID();
     private ready = false;
 
+    private readonly onReady: () => void;
+
+    constructor(onReady: () => void) {
+        this.onReady = onReady;
+    }
+
     get status(): "disconnected" | "connecting" | "ready" {
         if (!this.port) {
             return "disconnected";
@@ -89,6 +95,8 @@ export class NativeConnection {
         this.ready = true;
 
         console.debug("[MPRIS Bridge] Connected");
+
+        this.onReady();
     }
 
     send(message: PlayerMessage): void {
