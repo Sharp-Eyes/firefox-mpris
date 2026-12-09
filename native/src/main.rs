@@ -2,6 +2,7 @@ mod framing;
 mod mpris;
 
 use framing::{read_message, write_message};
+use mpris::SeekedSignal;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, io};
 use tokio;
@@ -29,12 +30,6 @@ enum ExtensionMessage {
     PlayerRemoved {
         player_id: u64,
     },
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(tag = "name")]
-enum SeekedSignal {
-    Seeked { position: i64 },
 }
 
 #[derive(Debug, Serialize)]
@@ -88,7 +83,7 @@ async fn main() -> io::Result<()> {
                 signals,
             } => {
                 if let Some(connection) = players.get(&player_id) {
-                    mpris::update(connection, snapshot)
+                    mpris::update(connection, snapshot, &signals)
                         .await
                         .map_err(io::Error::other)?;
 
@@ -101,16 +96,6 @@ async fn main() -> io::Result<()> {
                     players.insert(player_id, connection);
 
                     eprintln!("[MPRIS] Registered player {player_id}");
-                }
-
-                for signal in signals {
-                    match signal {
-                        SeekedSignal::Seeked { position } => {
-                            eprintln!(
-                                "[Firefox MPRIS/Native] Player {player_id}: Seeked({position})"
-                            );
-                        }
-                    }
                 }
             }
 

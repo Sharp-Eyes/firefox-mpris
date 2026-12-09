@@ -1,9 +1,10 @@
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Instant};
 use zbus::{
     Connection,
     connection::Builder,
     interface,
+    object_server::SignalEmitter,
     zvariant::{OwnedObjectPath, Value},
 };
 
@@ -21,6 +22,35 @@ impl Root {
     fn identity(&self) -> &str {
         &self.identity
     }
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn can_raise(&self) -> bool {
+        false
+    }
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn can_quit(&self) -> bool {
+        false
+    }
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn has_track_list(&self) -> bool {
+        false
+    }
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn supported_uri_schemes(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn supported_mime_types(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn raise(&self) {}
+
+    fn quit(&self) {}
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -49,6 +79,11 @@ struct Metadata {
 struct Player {
     playback_status: PlaybackStatus,
     metadata: Metadata,
+    rate: f64,
+    position: Option<i64>,
+
+    #[serde(skip, default = "Instant::now")]
+    received_at: Instant,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +91,12 @@ enum PlaybackStatus {
     Playing,
     Paused,
     Stopped,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "name")]
+pub enum SeekedSignal {
+    Seeked { position: i64 },
 }
 
 #[interface(name = "org.mpris.MediaPlayer2.Player")]
@@ -105,6 +146,37 @@ impl Player {
 
         values
     }
+
+    #[zbus(property(emits_changed_signal = "false"))]
+    fn position(&self) -> i64 {
+        let Some(mut position) = self.position else {
+            return 0;
+        };
+
+        if self.playback_status == PlaybackStatus::Playing {
+            let elapsed = self.received_at.elapsed().as_secs_f64();
+            let offset = elapsed * self.rate * 1_000_000.0;
+
+            position += offset.round() as i64;
+        }
+
+        // Clamp position between 0 and media length, if available.
+        position = position.max(0);
+
+        if let Some(length) = self.metadata.length {
+            position = position.min(length.max(0))
+        }
+
+        position
+    }
+
+    #[zbus(property)]
+    fn rate(&self) -> f64 {
+        self.rate
+    }
+
+    #[zbus(signal)]
+    async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
 }
 
 #[derive(Debug, Deserialize)]
@@ -131,7 +203,11 @@ pub async fn register(
         .await
 }
 
-pub async fn update(connection: &Connection, snapshot: Snapshot) -> zbus::Result<()> {
+pub async fn update(
+    connection: &Connection,
+    snapshot: Snapshot,
+    signals: &[SeekedSignal],
+) -> zbus::Result<()> {
     let interface = connection
         .object_server()
         .interface::<_, Player>(OBJECT_PATH)
@@ -142,19 +218,31 @@ pub async fn update(connection: &Connection, snapshot: Snapshot) -> zbus::Result
 
     let playback_status_changed = player.playback_status != snapshot.player.playback_status;
     let metadata_changed = player.metadata != snapshot.player.metadata;
+    let rate_changed = player.rate != snapshot.player.rate;
 
     *player = snapshot.player;
+    let emitter = interface.signal_emitter();
 
     // Actually emit update signals.
     // TODO: These could be batched.
     if playback_status_changed {
-        player
-            .playback_status_changed(interface.signal_emitter())
-            .await?;
+        player.playback_status_changed(emitter).await?;
     }
 
     if metadata_changed {
-        player.metadata_changed(interface.signal_emitter()).await?;
+        player.metadata_changed(emitter).await?;
+    }
+
+    if rate_changed {
+        player.rate_changed(emitter).await?;
+    }
+
+    for signal in signals {
+        match signal {
+            SeekedSignal::Seeked { position } => {
+                Player::seeked(emitter, *position).await?;
+            }
+        }
     }
 
     Ok(())
