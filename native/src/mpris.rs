@@ -1,6 +1,11 @@
 use serde::Deserialize;
-use zbus::{Connection, connection::Builder, interface, zvariant::{OwnedObjectPath, Value}};
 use std::collections::HashMap;
+use zbus::{
+    Connection,
+    connection::Builder,
+    interface,
+    zvariant::{OwnedObjectPath, Value},
+};
 
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 
@@ -79,38 +84,23 @@ impl Player {
         );
 
         if let Some(length) = self.metadata.length {
-            values.insert(
-                "mpris:length".into(),
-                Value::from(length),
-            );
+            values.insert("mpris:length".into(), Value::from(length));
         }
 
         if let Some(art_url) = &self.metadata.art_url {
-            values.insert(
-                "mpris:artUrl".into(),
-                Value::from(art_url.clone()),
-            );
+            values.insert("mpris:artUrl".into(), Value::from(art_url.clone()));
         }
 
         if let Some(title) = &self.metadata.title {
-            values.insert(
-                "xesam:title".into(),
-                Value::from(title.clone()),
-            );
+            values.insert("xesam:title".into(), Value::from(title.clone()));
         }
 
         if let Some(artist) = &self.metadata.artist {
-            values.insert(
-                "xesam:artist".into(),
-                Value::from(artist.clone()),
-            );
+            values.insert("xesam:artist".into(), Value::from(artist.clone()));
         }
 
         if let Some(album) = &self.metadata.album {
-            values.insert(
-                "xesam:album".into(),
-                Value::from(album.clone()),
-            );
+            values.insert("xesam:album".into(), Value::from(album.clone()));
         }
 
         values
@@ -130,9 +120,8 @@ pub async fn register(
 ) -> zbus::Result<Connection> {
     let instance_id = instance_id.replace('-', "_");
 
-    let name = format!(
-        "org.mpris.MediaPlayer2.firefox_mpris.instance_{instance_id}_tab_{player_id}"
-    );
+    let name =
+        format!("org.mpris.MediaPlayer2.firefox_mpris.instance_{instance_id}_tab_{player_id}");
 
     Builder::session()?
         .name(name.as_str())?
@@ -142,10 +131,7 @@ pub async fn register(
         .await
 }
 
-pub async fn update(
-    connection: &Connection,
-    snapshot: Snapshot,
-) -> zbus::Result<()> {
+pub async fn update(connection: &Connection, snapshot: Snapshot) -> zbus::Result<()> {
     let interface = connection
         .object_server()
         .interface::<_, Player>(OBJECT_PATH)
@@ -162,7 +148,9 @@ pub async fn update(
     // Actually emit update signals.
     // TODO: These could be batched.
     if playback_status_changed {
-        player.playback_status_changed(interface.signal_emitter()).await?;
+        player
+            .playback_status_changed(interface.signal_emitter())
+            .await?;
     }
 
     if metadata_changed {

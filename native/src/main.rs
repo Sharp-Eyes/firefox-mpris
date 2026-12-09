@@ -71,8 +71,11 @@ async fn main() -> io::Result<()> {
     // Proper Hello received, acknowledge with Ready.
     write_message(
         &mut output,
-        &HostMessage::Ready {version: PROTOCOL_VERSION},
-    ).await?;
+        &HostMessage::Ready {
+            version: PROTOCOL_VERSION,
+        },
+    )
+    .await?;
 
     eprintln!("[Firefox MPRIS/Native] Connected: {instance_id}");
 
@@ -91,13 +94,9 @@ async fn main() -> io::Result<()> {
 
                     eprintln!("[MPRIS] Updated player {player_id}");
                 } else {
-                    let connection = mpris::register(
-                        &instance_id,
-                        player_id,
-                        snapshot,
-                    )
-                    .await
-                    .map_err(io::Error::other)?;
+                    let connection = mpris::register(&instance_id, player_id, snapshot)
+                        .await
+                        .map_err(io::Error::other)?;
 
                     players.insert(player_id, connection);
 
