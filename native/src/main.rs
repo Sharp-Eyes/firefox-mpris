@@ -51,7 +51,7 @@ enum ExtensionMessage {
 
 // Outbound messages.
 #[derive(Debug, Serialize)]
-#[serde(tag = "method")]
+#[serde(tag = "method", rename_all_fields = "camelCase")]
 enum MethodCall {
     Play,
     Pause,
@@ -59,6 +59,8 @@ enum MethodCall {
     Next,
     Previous,
     Stop,
+    Seek { offset: i64 },
+    SetPosition { track_id: String, position: i64 },
 }
 
 #[derive(Debug, Serialize)]

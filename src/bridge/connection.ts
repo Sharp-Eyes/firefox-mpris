@@ -1,4 +1,5 @@
 import type { MprisMethodCall } from "../mpris/commands.ts";
+import type { ObjectPath } from "../mpris/types.ts";
 import type { HelloMessage, MethodCallMessage, MethodResultMessage, RuntimeMessage } from "./protocol.ts";
 
 import { PROTOCOL_VERSION } from "./protocol.ts";
@@ -132,6 +133,8 @@ export class NativeConnection {
             return;
         }
 
+        let call: MprisMethodCall;
+
         switch (message.call.method) {
             case "Play":
             case "Pause":
@@ -139,17 +142,52 @@ export class NativeConnection {
             case "Next":
             case "Previous":
             case "Stop":
-                void this.handleMethodCall({
-                    type: "methodCall",
-                    requestId: message.requestId,
-                    playerId: message.playerId,
-                    call: { method: message.call.method }
-                });
-                return;
+                call = { method: message.call.method }
+                break;
+
+            case "Seek":
+                if (
+                    !("offset" in message.call)
+                    || typeof message.call.offset !== "number"
+                    || !Number.isSafeInteger(message.call.offset)
+                ) {
+                    console.error("[MPRIS Bridge] Invalid Seek signature", message);
+                    return;
+                }
+
+                call = { method: message.call.method, offset: message.call.offset }
+                break;
+
+            case "SetPosition":
+                if (
+                    !("trackId" in message.call)
+                    || !isObjectPath(message.call.trackId)
+                    || !("position" in message.call)
+                    || typeof message.call.position !== "number"
+                    || !Number.isSafeInteger(message.call.position)
+                ) {
+                    console.error("[MPRIS Bridge] Invalid SetPosition signature", message);
+                    return;
+                }
+
+                call = {
+                    method: message.call.method,
+                    trackId: message.call.trackId,
+                    position: message.call.position
+                };
+                break;
 
             default:
                 console.error("[MPRIS Bridge] Invalid message", message);
+                return;
         }
+
+        void this.handleMethodCall({
+            type: "methodCall",
+            requestId: message.requestId,
+            playerId: message.playerId,
+            call: call,
+        });
     }
 
     send(message: RuntimeMessage): void {
@@ -202,4 +240,20 @@ export class NativeConnection {
             this.send(result);
         }
     }
+}
+
+function isObjectPath(value: unknown): value is ObjectPath {
+    if (typeof value !== "string") {
+        return false;
+    }
+
+    if (value === "/") {
+        return true;
+    }
+
+    return value.startsWith("/")
+        && value.slice(1).split("/").every(
+            part => part.length > 0
+                && !/[^a-zA-Z0-9_]/.test(part)
+        );
 }

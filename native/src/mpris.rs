@@ -16,6 +16,9 @@ use crate::{MethodCall, MethodRequest, MethodResult};
 
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 
+// WE LOVE HAVING INTEGERS WE LOVE HAVING INTEGERS WE LOVE HAVING INTEGERS WE LOVE HAVING INTEGERS.
+const MAX_SAFE_JS_INTEGER: i64 = 9_007_199_254_740_991;
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Root {
@@ -91,6 +94,7 @@ struct PlayerState {
     can_pause: bool,
     can_go_next: bool,
     can_go_previous: bool,
+    can_seek: bool,
 
     #[serde(skip, default = "Instant::now")]
     received_at: Instant,
@@ -149,6 +153,11 @@ impl Player {
     #[zbus(property)]
     fn can_go_previous(&self) -> bool {
         self.state.can_go_previous
+    }
+
+    #[zbus(property)]
+    fn can_seek(&self) -> bool {
+        self.state.can_seek
     }
 
     #[zbus(property)]
@@ -236,6 +245,30 @@ impl Player {
 
     async fn stop(&self) -> fdo::Result<()> {
         self.request(MethodCall::Stop).await
+    }
+
+    async fn seek(&self, offset: i64) -> fdo::Result<()> {
+        if !(-MAX_SAFE_JS_INTEGER..=MAX_SAFE_JS_INTEGER).contains(&offset) {
+            return Err(fdo::Error::InvalidArgs(
+                "Offset exceeds supported integer range".into(),
+            ));
+        }
+
+        self.request(MethodCall::Seek { offset }).await
+    }
+
+    async fn set_position(&self, track_id: OwnedObjectPath, position: i64) -> fdo::Result<()> {
+        if !(-MAX_SAFE_JS_INTEGER..=MAX_SAFE_JS_INTEGER).contains(&position) {
+            return Err(fdo::Error::InvalidArgs(
+                "Position exceeds supported integer range".into(),
+            ));
+        }
+
+        self.request(MethodCall::SetPosition {
+            track_id: track_id.as_str().to_owned(),
+            position,
+        })
+        .await
     }
 }
 
@@ -337,6 +370,7 @@ pub async fn update(
             rate            => rate_changed,
             can_play        => can_play_changed,
             can_pause       => can_pause_changed,
+            can_seek        => can_seek_changed,
         }
     };
 
