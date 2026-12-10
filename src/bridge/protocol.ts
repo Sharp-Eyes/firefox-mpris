@@ -50,9 +50,14 @@ export type ExtensionMessage =
 
 // Inbound messages.
 
-export interface MethodCallMessage {
+export interface MethodCallEnvelope {
     readonly type: "methodCall";
     readonly requestId: string;
+    readonly playerId: unknown;
+    readonly call: unknown;
+}
+
+export interface MethodCallMessage extends MethodCallEnvelope {
     readonly playerId: number;
     readonly call: NativeMethodCall;
 }

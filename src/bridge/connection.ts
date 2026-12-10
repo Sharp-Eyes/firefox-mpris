@@ -1,6 +1,7 @@
 import type { MprisMethodCall } from "../mpris/commands.ts";
 import type {
     HelloMessage,
+    MethodCallEnvelope,
     MethodCallMessage,
     MethodResultMessage,
     RuntimeMessage
@@ -9,12 +10,17 @@ import type {
 import { PROTOCOL_VERSION } from "./protocol.ts";
 import { isNativeMethodCall, isRecord, isSafeInteger } from "./validation.ts";
 
-export function isMethodCallMessage(value: unknown): value is MethodCallMessage {
+export function isMethodCallEnvelope(value: unknown): value is MethodCallEnvelope {
     return (
         isRecord(value)
         && value.type === "methodCall"
         && typeof value.requestId === "string"
-        && isSafeInteger(value.playerId)
+    );
+}
+
+export function isMethodCallMessage(value: MethodCallEnvelope): value is MethodCallMessage {
+    return (
+        isSafeInteger(value.playerId)
         && value.playerId >= 0
         && isNativeMethodCall(value.call)
     );
@@ -125,8 +131,21 @@ export class NativeConnection {
             return;
         }
 
-        if (!isMethodCallMessage(message)) {
+        if (!isMethodCallEnvelope(message)) {
             console.error("[MPRIS Bridge] Invalid message", message);
+            return;
+        }
+
+        if (!isMethodCallMessage(message)) {
+            console.error("[MPRIS Bridge] Invalid method call", message);
+
+            this.send({
+                type: "methodResult",
+                requestId: message.requestId,
+                status: "failed",
+                error: "Invalid method call"
+            });
+
             return;
         }
 
