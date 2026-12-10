@@ -1,12 +1,11 @@
 use serde::Deserialize;
-use std::{collections::HashMap, time::Instant};
+use tokio::sync::{mpsc, oneshot};
+use std::{collections::HashMap, time::{Duration, Instant}};
 use zbus::{
-    Connection,
-    connection::Builder,
-    interface,
-    object_server::SignalEmitter,
-    zvariant::{OwnedObjectPath, Value},
+    Connection, connection::Builder, fdo, interface, object_server::SignalEmitter, zvariant::{OwnedObjectPath, Value},
 };
+
+use crate::{MethodCall, MethodRequest, MethodResult};
 
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 
@@ -76,12 +75,14 @@ struct Metadata {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Player {
+struct PlayerState {
     playback_status: PlaybackStatus,
     metadata: Metadata,
     rate: f64,
     position: Option<i64>,
-
+    can_play: bool,
+    can_pause: bool,
+    
     #[serde(skip, default = "Instant::now")]
     received_at: Instant,
 }
@@ -99,11 +100,17 @@ pub enum SeekedSignal {
     Seeked { position: i64 },
 }
 
+struct Player {
+    state: PlayerState,
+    player_id: u64,
+    commands: mpsc::Sender<MethodRequest>,
+}
+
 #[interface(name = "org.mpris.MediaPlayer2.Player")]
 impl Player {
     #[zbus(property)]
     fn playback_status(&self) -> &str {
-        match self.playback_status {
+        match self.state.playback_status {
             PlaybackStatus::Playing => "Playing",
             PlaybackStatus::Paused => "Paused",
             PlaybackStatus::Stopped => "Stopped",
@@ -112,7 +119,17 @@ impl Player {
 
     #[zbus(property(emits_changed_signal = "const"))]
     fn can_control(&self) -> bool {
-        false
+        true
+    }
+
+    #[zbus(property)]
+    fn can_play(&self) -> bool {
+        self.state.can_play
+    }
+
+    #[zbus(property)]
+    fn can_pause(&self) -> bool {
+        self.state.can_pause
     }
 
     #[zbus(property)]
@@ -121,26 +138,26 @@ impl Player {
 
         values.insert(
             "mpris:trackid".into(),
-            Value::from(self.metadata.track_id.clone()),
+            Value::from(self.state.metadata.track_id.clone()),
         );
 
-        if let Some(length) = self.metadata.length {
+        if let Some(length) = self.state.metadata.length {
             values.insert("mpris:length".into(), Value::from(length));
         }
 
-        if let Some(art_url) = &self.metadata.art_url {
+        if let Some(art_url) = &self.state.metadata.art_url {
             values.insert("mpris:artUrl".into(), Value::from(art_url.clone()));
         }
 
-        if let Some(title) = &self.metadata.title {
+        if let Some(title) = &self.state.metadata.title {
             values.insert("xesam:title".into(), Value::from(title.clone()));
         }
 
-        if let Some(artist) = &self.metadata.artist {
+        if let Some(artist) = &self.state.metadata.artist {
             values.insert("xesam:artist".into(), Value::from(artist.clone()));
         }
 
-        if let Some(album) = &self.metadata.album {
+        if let Some(album) = &self.state.metadata.album {
             values.insert("xesam:album".into(), Value::from(album.clone()));
         }
 
@@ -149,13 +166,13 @@ impl Player {
 
     #[zbus(property(emits_changed_signal = "false"))]
     fn position(&self) -> i64 {
-        let Some(mut position) = self.position else {
+        let Some(mut position) = self.state.position else {
             return 0;
         };
 
-        if self.playback_status == PlaybackStatus::Playing {
-            let elapsed = self.received_at.elapsed().as_secs_f64();
-            let offset = elapsed * self.rate * 1_000_000.0;
+        if self.state.playback_status == PlaybackStatus::Playing {
+            let elapsed = self.state.received_at.elapsed().as_secs_f64();
+            let offset = elapsed * self.state.rate * 1_000_000.0;
 
             position += offset.round() as i64;
         }
@@ -163,7 +180,7 @@ impl Player {
         // Clamp position between 0 and media length, if available.
         position = position.max(0);
 
-        if let Some(length) = self.metadata.length {
+        if let Some(length) = self.state.metadata.length {
             position = position.min(length.max(0))
         }
 
@@ -172,33 +189,81 @@ impl Player {
 
     #[zbus(property)]
     fn rate(&self) -> f64 {
-        self.rate
+        self.state.rate
     }
 
     #[zbus(signal)]
     async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
+
+    async fn play(&self) -> fdo::Result<()> {
+        self.request(MethodCall::Play).await
+    }
+
+    async fn pause(&self) -> fdo::Result<()> {
+        self.request(MethodCall::Pause).await
+    }
+}
+
+impl Player {
+    async fn request(&self, call: MethodCall) -> fdo::Result<()> {
+        let (reply, response) = oneshot::channel();
+
+        self.commands
+            .try_send(MethodRequest {
+                player_id: self.player_id,
+                call,
+                reply,
+            })
+            .map_err(|error| {
+                fdo::Error::Failed(error.to_string())
+            })?;
+
+        let result = tokio::time::timeout(
+            Duration::from_secs(3),
+            response,
+        )
+        .await
+        .map_err(|_| {
+            fdo::Error::NoReply("Firefox response timed out".into())
+        })?
+        .map_err(|_| {
+            fdo::Error::Failed("Response channel closed".into())
+        })?;
+
+        match result {
+            MethodResult::Dispatched | MethodResult::Ignored => Ok(()),
+            MethodResult::Failed { error } => { Err(fdo::Error::Failed(error)) },
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
 pub struct Snapshot {
     root: Root,
-    player: Player,
+    player: PlayerState,
 }
 
 pub async fn register(
     instance_id: &str,
     player_id: u64,
     snapshot: Snapshot,
+    commands: mpsc::Sender<MethodRequest>,
 ) -> zbus::Result<Connection> {
     let instance_id = instance_id.replace('-', "_");
 
     let name =
         format!("org.mpris.MediaPlayer2.firefox_mpris.instance_{instance_id}_tab_{player_id}");
 
+    let player = Player {
+        state: snapshot.player,
+        player_id,
+        commands,
+    };
+
     Builder::session()?
         .name(name.as_str())?
         .serve_at(OBJECT_PATH, snapshot.root)?
-        .serve_at(OBJECT_PATH, snapshot.player)?
+        .serve_at(OBJECT_PATH, player)?
         .build()
         .await
 }
@@ -216,11 +281,13 @@ pub async fn update(
     // "Lock" the player to ensure atomicity of event updates.
     let mut player = interface.get_mut().await;
 
-    let playback_status_changed = player.playback_status != snapshot.player.playback_status;
-    let metadata_changed = player.metadata != snapshot.player.metadata;
-    let rate_changed = player.rate != snapshot.player.rate;
+    let playback_status_changed = player.state.playback_status != snapshot.player.playback_status;
+    let metadata_changed = player.state.metadata != snapshot.player.metadata;
+    let rate_changed = player.state.rate != snapshot.player.rate;
+    let can_play_changed = player.state.can_play != snapshot.player.can_play;
+    let can_pause_changed = player.state.can_pause != snapshot.player.can_pause;
 
-    *player = snapshot.player;
+    player.state = snapshot.player;
     let emitter = interface.signal_emitter();
 
     // Actually emit update signals.
@@ -235,6 +302,14 @@ pub async fn update(
 
     if rate_changed {
         player.rate_changed(emitter).await?;
+    }
+
+    if can_play_changed {
+        player.can_play_changed(emitter).await?;
+    }
+
+    if can_pause_changed {
+        player.can_pause_changed(emitter).await?;
     }
 
     for signal in signals {
