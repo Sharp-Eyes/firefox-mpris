@@ -1,5 +1,5 @@
 import type { MprisSnapshot, SeekedSignal } from "../mpris/types.ts";
-import type { MprisMethodCall } from "../mpris/commands.ts";
+import type { NativeMethodCall } from "./validation.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -54,7 +54,7 @@ export interface MethodCallMessage {
     readonly type: "methodCall";
     readonly requestId: string;
     readonly playerId: number;
-    readonly call: MprisMethodCall;
+    readonly call: NativeMethodCall;
 }
 
 export interface ReadyMessage {
