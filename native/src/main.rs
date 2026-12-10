@@ -59,6 +59,7 @@ enum MethodCall {
     Next,
     Previous,
     Stop,
+    Raise,
     Seek { offset: i64 },
     SetPosition { track_id: String, position: i64 },
 }

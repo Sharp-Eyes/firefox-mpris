@@ -21,22 +21,18 @@ const MAX_SAFE_JS_INTEGER: i64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Root {
+struct RootState {
     identity: String,
+    can_raise: bool,
+}
+
+struct Root {
+    state: RootState,
+    target: CommandTarget,
 }
 
 #[interface(name = "org.mpris.MediaPlayer2")]
 impl Root {
-    #[zbus(property(emits_changed_signal = "const"))]
-    fn identity(&self) -> &str {
-        &self.identity
-    }
-
-    #[zbus(property(emits_changed_signal = "const"))]
-    fn can_raise(&self) -> bool {
-        false
-    }
-
     #[zbus(property(emits_changed_signal = "const"))]
     fn can_quit(&self) -> bool {
         false
@@ -57,7 +53,23 @@ impl Root {
         Vec::new()
     }
 
-    fn raise(&self) {}
+    // Realistically this shouldn't be changeable but since we update the root
+    // in-place, this *could* silently happen without emitting a notification.
+    // Let's just cope with the fact that this can happen and at least emit a
+    // notification if it does.
+    #[zbus(property)]
+    fn identity(&self) -> &str {
+        &self.state.identity
+    }
+
+    #[zbus(property)]
+    fn can_raise(&self) -> bool {
+        self.state.can_raise
+    }
+
+    async fn raise(&self) -> fdo::Result<()> {
+        self.target.request(MethodCall::Raise).await
+    }
 
     fn quit(&self) {}
 }
@@ -115,8 +127,7 @@ pub enum SeekedSignal {
 
 struct Player {
     state: PlayerState,
-    player_id: u64,
-    commands: mpsc::Sender<MethodRequest>,
+    target: CommandTarget,
 }
 
 #[interface(name = "org.mpris.MediaPlayer2.Player")]
@@ -224,27 +235,27 @@ impl Player {
     async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
 
     async fn play(&self) -> fdo::Result<()> {
-        self.request(MethodCall::Play).await
+        self.target.request(MethodCall::Play).await
     }
 
     async fn pause(&self) -> fdo::Result<()> {
-        self.request(MethodCall::Pause).await
+        self.target.request(MethodCall::Pause).await
     }
 
     async fn play_pause(&self) -> fdo::Result<()> {
-        self.request(MethodCall::PlayPause).await
+        self.target.request(MethodCall::PlayPause).await
     }
 
     async fn next(&self) -> fdo::Result<()> {
-        self.request(MethodCall::Next).await
+        self.target.request(MethodCall::Next).await
     }
 
     async fn previous(&self) -> fdo::Result<()> {
-        self.request(MethodCall::Previous).await
+        self.target.request(MethodCall::Previous).await
     }
 
     async fn stop(&self) -> fdo::Result<()> {
-        self.request(MethodCall::Stop).await
+        self.target.request(MethodCall::Stop).await
     }
 
     async fn seek(&self, offset: i64) -> fdo::Result<()> {
@@ -254,7 +265,7 @@ impl Player {
             ));
         }
 
-        self.request(MethodCall::Seek { offset }).await
+        self.target.request(MethodCall::Seek { offset }).await
     }
 
     async fn set_position(&self, track_id: OwnedObjectPath, position: i64) -> fdo::Result<()> {
@@ -264,7 +275,7 @@ impl Player {
             ));
         }
 
-        self.request(MethodCall::SetPosition {
+        self.target.request(MethodCall::SetPosition {
             track_id: track_id.as_str().to_owned(),
             position,
         })
@@ -272,7 +283,13 @@ impl Player {
     }
 }
 
-impl Player {
+#[derive(Clone)]
+struct CommandTarget {
+    player_id: u64,
+    commands: mpsc::Sender<MethodRequest>,
+}
+
+impl CommandTarget {
     async fn request(&self, call: MethodCall) -> fdo::Result<()> {
         let (reply, response) = oneshot::channel();
 
@@ -298,7 +315,7 @@ impl Player {
 
 #[derive(Debug, Deserialize)]
 pub struct Snapshot {
-    root: Root,
+    root: RootState,
     player: PlayerState,
 }
 
@@ -313,45 +330,77 @@ pub async fn register(
     let name =
         format!("org.mpris.MediaPlayer2.firefox_mpris.instance_{instance_id}_tab_{player_id}");
 
-    let player = Player {
-        state: snapshot.player,
+    let target = CommandTarget {
         player_id,
         commands,
     };
 
+    let root = Root {
+        state: snapshot.root,
+        target: target.clone(),
+    };
+
+    let player = Player {
+        state: snapshot.player,
+        target: target,
+    };
+
     Builder::session()?
         .name(name.as_str())?
-        .serve_at(OBJECT_PATH, snapshot.root)?
+        .serve_at(OBJECT_PATH, root)?
         .serve_at(OBJECT_PATH, player)?
         .build()
         .await
 }
 
-macro_rules! update_player {
+macro_rules! update_interface {
     (
-        ($player:ident, $state:expr, $emitter:ident) {
+        ($interface:ident, $state:expr, $emitter:ident) {
             $($field:ident => $signal:ident),+ $(,)?
         }
     ) => {{
         let next = $state;
 
         $(
-            let $field = $player.state.$field != next.$field;
+            let $field = $interface.state.$field != next.$field;
         )+
 
-        $player.state = next;
+        $interface.state = next;
 
         $(
             if $field {
-                $player.$signal($emitter).await?;
+                $interface.$signal($emitter).await?;
             }
         )+
     }};
 }
 
-pub async fn update(
+async fn update_root(
     connection: &Connection,
-    snapshot: Snapshot,
+    state: RootState,
+) -> zbus::Result<()> {
+    let interface = connection
+        .object_server()
+        .interface::<_, Root>(OBJECT_PATH)
+        .await?;
+
+    // "Lock" the root to ensure atomicity of event updates.
+    let mut root = interface.get_mut().await;
+    let emitter = interface.signal_emitter();
+
+    update_interface! {
+        (root, state, emitter) {
+            identity => identity_changed,
+            can_raise => can_raise_changed,
+        }
+    };
+
+    Ok(())
+}
+
+async fn update_player(
+    connection: &Connection,
+    state: PlayerState,
     signals: &[SeekedSignal],
 ) -> zbus::Result<()> {
     let interface = connection
@@ -363,13 +412,15 @@ pub async fn update(
     let mut player = interface.get_mut().await;
     let emitter = interface.signal_emitter();
 
-    update_player! {
-        (player, snapshot.player, emitter) {
+    update_interface! {
+        (player, state, emitter) {
             playback_status => playback_status_changed,
             metadata        => metadata_changed,
             rate            => rate_changed,
             can_play        => can_play_changed,
             can_pause       => can_pause_changed,
+            can_go_next     => can_go_next_changed,
+            can_go_previous => can_go_previous_changed,
             can_seek        => can_seek_changed,
         }
     };
@@ -381,6 +432,17 @@ pub async fn update(
             }
         }
     }
+
+    Ok(())
+}
+
+pub async fn update(
+    connection: &Connection,
+    snapshot: Snapshot,
+    signals: &[SeekedSignal],
+) -> zbus::Result<()> {
+    update_root(connection, snapshot.root).await?;
+    update_player(connection, snapshot.player, signals).await?;
 
     Ok(())
 }

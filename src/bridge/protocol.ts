@@ -53,8 +53,8 @@ export type ExtensionMessage =
 export interface MethodCallEnvelope {
     readonly type: "methodCall";
     readonly requestId: string;
-    readonly playerId: unknown;
-    readonly call: unknown;
+    readonly playerId?: unknown;
+    readonly call?: unknown;
 }
 
 export interface MethodCallMessage extends MethodCallEnvelope {

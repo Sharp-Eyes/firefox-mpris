@@ -39,6 +39,7 @@ const methodSchemas = {
     Next: {},
     Previous: {},
     Stop: {},
+    Raise: {},
     Seek: {
         offset: isSafeInteger
     },
