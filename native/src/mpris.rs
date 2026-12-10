@@ -1,8 +1,15 @@
 use serde::Deserialize;
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 use tokio::sync::{mpsc, oneshot};
-use std::{collections::HashMap, time::{Duration, Instant}};
 use zbus::{
-    Connection, connection::Builder, fdo, interface, object_server::SignalEmitter, zvariant::{OwnedObjectPath, Value},
+    Connection,
+    connection::Builder,
+    fdo, interface,
+    object_server::SignalEmitter,
+    zvariant::{OwnedObjectPath, Value},
 };
 
 use crate::{MethodCall, MethodRequest, MethodResult};
@@ -82,7 +89,9 @@ struct PlayerState {
     position: Option<i64>,
     can_play: bool,
     can_pause: bool,
-    
+    can_go_next: bool,
+    can_go_previous: bool,
+
     #[serde(skip, default = "Instant::now")]
     received_at: Instant,
 }
@@ -130,6 +139,16 @@ impl Player {
     #[zbus(property)]
     fn can_pause(&self) -> bool {
         self.state.can_pause
+    }
+
+    #[zbus(property)]
+    fn can_go_next(&self) -> bool {
+        self.state.can_go_next
+    }
+
+    #[zbus(property)]
+    fn can_go_previous(&self) -> bool {
+        self.state.can_go_previous
     }
 
     #[zbus(property)]
@@ -202,6 +221,22 @@ impl Player {
     async fn pause(&self) -> fdo::Result<()> {
         self.request(MethodCall::Pause).await
     }
+
+    async fn play_pause(&self) -> fdo::Result<()> {
+        self.request(MethodCall::PlayPause).await
+    }
+
+    async fn next(&self) -> fdo::Result<()> {
+        self.request(MethodCall::Next).await
+    }
+
+    async fn previous(&self) -> fdo::Result<()> {
+        self.request(MethodCall::Previous).await
+    }
+
+    async fn stop(&self) -> fdo::Result<()> {
+        self.request(MethodCall::Stop).await
+    }
 }
 
 impl Player {
@@ -214,25 +249,16 @@ impl Player {
                 call,
                 reply,
             })
-            .map_err(|error| {
-                fdo::Error::Failed(error.to_string())
-            })?;
+            .map_err(|error| fdo::Error::Failed(error.to_string()))?;
 
-        let result = tokio::time::timeout(
-            Duration::from_secs(3),
-            response,
-        )
-        .await
-        .map_err(|_| {
-            fdo::Error::NoReply("Firefox response timed out".into())
-        })?
-        .map_err(|_| {
-            fdo::Error::Failed("Response channel closed".into())
-        })?;
+        let result = tokio::time::timeout(Duration::from_secs(3), response)
+            .await
+            .map_err(|_| fdo::Error::NoReply("Firefox response timed out".into()))?
+            .map_err(|_| fdo::Error::Failed("Response channel closed".into()))?;
 
         match result {
             MethodResult::Dispatched | MethodResult::Ignored => Ok(()),
-            MethodResult::Failed { error } => { Err(fdo::Error::Failed(error)) },
+            MethodResult::Failed { error } => Err(fdo::Error::Failed(error)),
         }
     }
 }
@@ -268,6 +294,28 @@ pub async fn register(
         .await
 }
 
+macro_rules! update_player {
+    (
+        ($player:ident, $state:expr, $emitter:ident) {
+            $($field:ident => $signal:ident),+ $(,)?
+        }
+    ) => {{
+        let next = $state;
+
+        $(
+            let $field = $player.state.$field != next.$field;
+        )+
+
+        $player.state = next;
+
+        $(
+            if $field {
+                $player.$signal($emitter).await?;
+            }
+        )+
+    }};
+}
+
 pub async fn update(
     connection: &Connection,
     snapshot: Snapshot,
@@ -280,37 +328,17 @@ pub async fn update(
 
     // "Lock" the player to ensure atomicity of event updates.
     let mut player = interface.get_mut().await;
-
-    let playback_status_changed = player.state.playback_status != snapshot.player.playback_status;
-    let metadata_changed = player.state.metadata != snapshot.player.metadata;
-    let rate_changed = player.state.rate != snapshot.player.rate;
-    let can_play_changed = player.state.can_play != snapshot.player.can_play;
-    let can_pause_changed = player.state.can_pause != snapshot.player.can_pause;
-
-    player.state = snapshot.player;
     let emitter = interface.signal_emitter();
 
-    // Actually emit update signals.
-    // TODO: These could be batched.
-    if playback_status_changed {
-        player.playback_status_changed(emitter).await?;
-    }
-
-    if metadata_changed {
-        player.metadata_changed(emitter).await?;
-    }
-
-    if rate_changed {
-        player.rate_changed(emitter).await?;
-    }
-
-    if can_play_changed {
-        player.can_play_changed(emitter).await?;
-    }
-
-    if can_pause_changed {
-        player.can_pause_changed(emitter).await?;
-    }
+    update_player! {
+        (player, snapshot.player, emitter) {
+            playback_status => playback_status_changed,
+            metadata        => metadata_changed,
+            rate            => rate_changed,
+            can_play        => can_play_changed,
+            can_pause       => can_pause_changed,
+        }
+    };
 
     for signal in signals {
         match signal {

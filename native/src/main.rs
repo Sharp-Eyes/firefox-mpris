@@ -4,9 +4,9 @@ mod mpris;
 use framing::{read_message, write_message};
 use mpris::SeekedSignal;
 use serde::{Deserialize, Serialize};
-use zbus::Connection;
 use std::{collections::HashMap, io};
-use tokio::{sync::{mpsc, oneshot}};
+use tokio::sync::{mpsc, oneshot};
+use zbus::Connection;
 
 // NOTE: Firefox communicates over stdout, so we log over stderr.
 
@@ -19,9 +19,7 @@ const PROTOCOL_VERSION: u32 = 1;
 enum MethodResult {
     Dispatched,
     Ignored,
-    Failed {
-        error: String,
-    },
+    Failed { error: String },
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,13 +55,17 @@ enum ExtensionMessage {
 enum MethodCall {
     Play,
     Pause,
+    PlayPause,
+    Next,
+    Previous,
+    Stop,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "type",
     rename_all = "camelCase",
-    rename_all_fields = "camelCase",
+    rename_all_fields = "camelCase"
 )]
 enum HostMessage {
     Ready {
@@ -103,14 +105,10 @@ async fn run_players(
 
                     eprintln!("[MPRIS] Updated player {player_id}");
                 } else {
-                    let connection = mpris::register(
-                        &instance_id,
-                        player_id,
-                        snapshot,
-                        commands.clone(),
-                    )
-                        .await
-                        .map_err(io::Error::other)?;
+                    let connection =
+                        mpris::register(&instance_id, player_id, snapshot, commands.clone())
+                            .await
+                            .map_err(io::Error::other)?;
 
                     players.insert(player_id, connection);
 
@@ -173,11 +171,7 @@ async fn main() -> io::Result<()> {
     let (commands_tx, mut commands_rx) = mpsc::channel::<MethodRequest>(32);
     let (updates_tx, updates_rx) = mpsc::unbounded_channel();
 
-    let mut player_task = tokio::spawn(run_players(
-        instance_id,
-        updates_rx,
-        commands_tx,
-    ));
+    let mut player_task = tokio::spawn(run_players(instance_id, updates_rx, commands_tx));
 
     let mut pending = HashMap::<String, oneshot::Sender<MethodResult>>::new();
 
@@ -248,7 +242,7 @@ async fn main() -> io::Result<()> {
             message => {
                 updates_tx
                     .send(message)
-                    .map_err(|_| {io::Error::other("Player task stopped")})?;
+                    .map_err(|_| io::Error::other("Player task stopped"))?;
             }
         }
     }

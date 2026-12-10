@@ -135,6 +135,10 @@ export class NativeConnection {
         switch (message.call.method) {
             case "Play":
             case "Pause":
+            case "PlayPause":
+            case "Next":
+            case "Previous":
+            case "Stop":
                 void this.handleMethodCall({
                     type: "methodCall",
                     requestId: message.requestId,
