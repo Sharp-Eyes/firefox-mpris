@@ -7,14 +7,14 @@ import { positionAt } from "./media/position.ts";
 import { serializePlayer, seekedSignal } from "./mpris/snapshot.ts";
 import { executeMethod } from "./mpris/commands.ts";
 import { NativeConnection } from "./bridge/connection.ts";
-import type { PlayerMessage } from "./bridge/protocol.ts";
+import type { RuntimeMessage } from "./bridge/protocol.ts";
 
 const api = browser.mediaControllers;
 
 const trackedPlayers = new Map<TabId, MediaControllerSnapshot>();
 const registry = new PlayerRegistry();
 
-const nativeConnection = new NativeConnection(() => {
+function initialiseNativeConnection() {
     const now = performance.now() / 1000;
 
     for (const player of registry.values()) {
@@ -25,7 +25,18 @@ const nativeConnection = new NativeConnection(() => {
             signals: []
         });
     }
-});
+}
+
+function callMpris(tabId: TabId, call: MprisMethodCall): Promise<"dispatched" | "ignored"> {
+    return executeMethod(
+        registry.get(tabId),
+        call,
+        performance.now() / 1000,
+        api
+    );
+}
+
+const nativeConnection = new NativeConnection(initialiseNativeConnection, callMpris);
 
 let syncRequested = false;
 let syncTask: Promise<void> | undefined = undefined;
@@ -50,7 +61,7 @@ function handleUpdate(update: ControllerUpdate): void {
     const updatedState = registry.apply(update, now);
 
     if (updatedState !== playerState) {
-        let message: PlayerMessage;
+        let message: RuntimeMessage;
 
         if (updatedState === undefined) {
             message = {
@@ -178,19 +189,6 @@ function listMprisPlayers(): Array<{playerId: TabId, snapshot: MprisSnapshot}> {
         playerId: player.tabId,
         snapshot: serializePlayer(player, now)
     }));
-}
-
-function callMpris(
-    tabId: TabId,
-    call: MprisMethodCall
-): Promise<"dispatched" | "ignored"> {
-
-    return executeMethod(
-        registry.get(tabId),
-        call,
-        performance.now() / 1000,
-        api
-    );
 }
 
 interface MediaDebug {

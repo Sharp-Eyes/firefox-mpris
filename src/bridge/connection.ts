@@ -1,6 +1,7 @@
-import { PROTOCOL_VERSION } from "./protocol.ts";
+import type { MprisMethodCall } from "../mpris/commands.ts";
+import type { HelloMessage, MethodCallMessage, MethodResultMessage, RuntimeMessage } from "./protocol.ts";
 
-import type { HelloMessage, PlayerMessage } from "./protocol.ts";
+import { PROTOCOL_VERSION } from "./protocol.ts";
 
 export class NativeConnection {
     private port: browser.runtime.Port | undefined;
@@ -9,9 +10,20 @@ export class NativeConnection {
     private ready = false;
 
     private readonly onReady: () => void;
+    private readonly onMethodCall: (
+        playerId: number,
+        call: MprisMethodCall
+    ) => Promise<"dispatched" | "ignored">;
 
-    constructor(onReady: () => void) {
+    constructor(
+        onReady: () => void,
+        onMethodCall: (
+            playerId: number,
+            call: MprisMethodCall
+        ) => Promise<"dispatched" | "ignored">
+    ) {
         this.onReady = onReady;
+        this.onMethodCall = onMethodCall;
     }
 
     get status(): "disconnected" | "connecting" | "ready" {
@@ -74,32 +86,69 @@ export class NativeConnection {
     }
 
     private handleMessage(message: unknown): void {
-        if (this.ready) {
-            console.debug("[MPRIS Bridge] Received", message);
+        if (typeof message !== "object" || message === null) {
+            if (!this.ready) {
+                this.stop();
+            }
+
+            console.error("[MPRIS Bridge] Invalid message", message);
+            return;
+        }
+    
+        if (!this.ready) {
+            if (
+                !("type" in message)
+                || message.type !== "ready"
+                || !("version" in message)
+                || message.version !== PROTOCOL_VERSION
+            ) {
+                console.error("[MPRIS Bridge] Invalid handshake", message);
+                this.stop();
+                return;
+            }
+    
+            this.ready = true;
+            console.debug("[MPRIS Bridge] Connected");
+    
+            this.onReady();
             return;
         }
 
         if (
-            typeof message !== "object"
-            || message === null
-            || !("type" in message)
-            || message.type !== "ready"
-            || !("version" in message)
-            || message.version !== PROTOCOL_VERSION
+            !("type" in message)
+            || message.type !== "methodCall"
+            || !("requestId" in message)
+            || typeof message.requestId !== "string"
+            || !("playerId" in message)
+            || typeof message.playerId !== "number"
+            || !Number.isSafeInteger(message.playerId)
+            || message.playerId < 0
+            || !("call" in message)
+            || typeof message.call !== "object"
+            || message.call === null
+            || !("method" in message.call)
         ) {
-            console.error("[MPRIS Bridge] Invalid handshake", message);
-            this.stop();
+            console.error("[MPRIS Bridge] Invalid message", message);
             return;
         }
 
-        this.ready = true;
+        switch (message.call.method) {
+            case "Play":
+            case "Pause":
+                void this.handleMethodCall({
+                    type: "methodCall",
+                    requestId: message.requestId,
+                    playerId: message.playerId,
+                    call: { method: message.call.method }
+                });
+                return;
 
-        console.debug("[MPRIS Bridge] Connected");
-
-        this.onReady();
+            default:
+                console.error("[MPRIS Bridge] Invalid message", message);
+        }
     }
 
-    send(message: PlayerMessage): void {
+    send(message: RuntimeMessage): void {
         if (!this.port || !this.ready) {
             return;
         }
@@ -110,6 +159,43 @@ export class NativeConnection {
         } catch (error) {
             console.error("[MPRIS Bridge] Failed to send", error);
             this.stop();
+        }
+    }
+
+    private async handleMethodCall(message: MethodCallMessage): Promise<void> {
+        const port = this.port;
+
+        if (!port) {
+            return;
+        }
+
+        let result: MethodResultMessage;
+
+        try {
+            const status = await this.onMethodCall(
+                message.playerId,
+                message.call
+            );
+
+            result = {
+                type: "methodResult",
+                requestId: message.requestId,
+                status
+            };
+
+        } catch (error) {
+            result = {
+                type: "methodResult",
+                requestId: message.requestId,
+                status: "failed",
+                error: error instanceof Error
+                    ? error.message
+                    : String(error)
+            };
+        }
+
+        if (this.port === port) {
+            this.send(result);
         }
     }
 }
