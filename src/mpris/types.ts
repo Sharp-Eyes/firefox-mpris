@@ -61,3 +61,5 @@ export interface SeekedSignal {
     readonly name: "Seeked";
     readonly position: Microseconds;
 }
+
+export type LoopStatus = "None" | "Track" | "Playlist";

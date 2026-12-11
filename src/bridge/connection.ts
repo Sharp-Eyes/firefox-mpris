@@ -8,7 +8,7 @@ import type {
 } from "./protocol.ts";
 
 import { PROTOCOL_VERSION } from "./protocol.ts";
-import { isNativeMethodCall, isRecord, isSafeInteger } from "./validation.ts";
+import { isNativeMethodCall, isRecord, isSafeInteger, type NativeMethodCall } from "./validation.ts";
 
 export function isMethodCallEnvelope(value: unknown): value is MethodCallEnvelope {
     return (
@@ -43,14 +43,14 @@ export class NativeConnection {
     private readonly onReady: () => void;
     private readonly onMethodCall: (
         playerId: number,
-        call: MprisMethodCall
+        call: NativeMethodCall
     ) => Promise<"dispatched" | "ignored">;
 
     constructor(
         onReady: () => void,
         onMethodCall: (
             playerId: number,
-            call: MprisMethodCall
+            call: NativeMethodCall
         ) => Promise<"dispatched" | "ignored">
     ) {
         this.onReady = onReady;

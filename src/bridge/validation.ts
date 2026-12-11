@@ -1,4 +1,4 @@
-import type { ObjectPath } from "../mpris/types.ts";
+import type { LoopStatus, ObjectPath } from "../mpris/types.ts";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
     return (
@@ -10,6 +10,18 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function isSafeInteger(value: unknown): value is number {
     return typeof value === "number" && Number.isSafeInteger(value);
+}
+
+export function isFiniteNumber(value: unknown): value is number {
+    return typeof value === "number" && Number.isFinite(value);
+}
+
+function isString(value: unknown): value is string {
+    return typeof value === "string";
+}
+
+function isBoolean(value: unknown): value is boolean {
+    return typeof value === "boolean";
 }
 
 function isObjectPath(value: unknown): value is ObjectPath {
@@ -28,24 +40,54 @@ function isObjectPath(value: unknown): value is ObjectPath {
         );
 }
 
+function isLoopStatus(value: unknown): value is LoopStatus {
+    return (
+        value === "None"
+        || value === "Track"
+        || value === "Playlist"
+    );
+}
+
 type Validator<T> = (value: unknown) => value is T;
 
 type ArgumentSchema = Record<string, Validator<unknown>>;
 
 const methodSchemas = {
+    Raise: {},
+    Quit: {},
+
     Play: {},
     Pause: {},
     PlayPause: {},
     Next: {},
     Previous: {},
     Stop: {},
-    Raise: {},
+
     Seek: {
         offset: isSafeInteger
     },
     SetPosition: {
         trackId: isObjectPath,
         position: isSafeInteger
+    },
+    OpenUri: {
+        uri: isString
+    },
+
+    SetFullscreen: {
+        fullscreen: isBoolean
+    },
+    SetRate: {
+        rate: isFiniteNumber
+    },
+    SetVolume: {
+        volume: isFiniteNumber
+    },
+    SetLoopStatus: {
+        loopStatus: isLoopStatus
+    },
+    SetShuffle: {
+        shuffle: isBoolean
     }
 } satisfies Record<string, ArgumentSchema>;
 

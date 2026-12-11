@@ -1,13 +1,14 @@
 import type { PlayerState } from "./media/state.ts";
 import type { MprisSnapshot } from "./mpris/types.ts";
 import type { MprisMethodCall } from "./mpris/commands.ts";
+import type { RuntimeMessage } from "./bridge/protocol.ts";
+import type { NativeMethodCall } from "./bridge/validation.ts";
 
 import { PlayerRegistry } from "./media/registry.ts";
 import { positionAt } from "./media/position.ts";
 import { serializePlayer, seekedSignal } from "./mpris/snapshot.ts";
 import { executeMethod } from "./mpris/commands.ts";
 import { NativeConnection } from "./bridge/connection.ts";
-import type { RuntimeMessage } from "./bridge/protocol.ts";
 
 const api = browser.mediaControllers;
 
@@ -27,7 +28,21 @@ function initialiseNativeConnection() {
     }
 }
 
-function callMpris(tabId: TabId, call: MprisMethodCall): Promise<"dispatched" | "ignored"> {
+function callMpris(tabId: TabId, call: NativeMethodCall): Promise<"dispatched" | "ignored"> {
+
+    switch (call.method) {
+        case "Quit":
+        case "OpenUri":
+        case "SetFullscreen":
+        case "SetRate":
+        case "SetVolume":
+        case "SetLoopStatus":
+        case "SetShuffle":
+            throw new Error(
+                `Unsupported MPRIS operation: ${call.method}`
+            );
+    }
+
     return executeMethod(
         registry.get(tabId),
         call,

@@ -53,6 +53,11 @@ impl Root {
         Vec::new()
     }
 
+    #[zbus(property(emits_changed_signal = "const"))]
+    fn can_set_fullscreen(&self) -> bool {
+        false
+    }
+
     // Realistically this shouldn't be changeable but since we update the root
     // in-place, this *could* silently happen without emitting a notification.
     // Let's just cope with the fact that this can happen and at least emit a
@@ -67,11 +72,27 @@ impl Root {
         self.state.can_raise
     }
 
+    #[zbus(property)]
+    fn fullscreen(&self) -> fdo::Result<bool> {
+        Err(fdo::Error::UnknownProperty(
+            "Fullscreen state is unavailable".into(),
+        ))
+    }
+
+    #[zbus(property)]
+    async fn set_fullscreen(&self, fullscreen: bool) -> fdo::Result<()> {
+        self.target
+            .request(MethodCall::SetFullscreen { fullscreen })
+            .await
+    }
+
     async fn raise(&self) -> fdo::Result<()> {
         self.target.request(MethodCall::Raise).await
     }
 
-    fn quit(&self) {}
+    async fn quit(&self) -> fdo::Result<()> {
+        self.target.request(MethodCall::Quit).await
+    }
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -231,6 +252,27 @@ impl Player {
         self.state.rate
     }
 
+    #[zbus(property)]
+    fn volume(&self) -> fdo::Result<f64> {
+        Err(fdo::Error::NotSupported(
+            "Volume state is unavailable".into(),
+        ))
+    }
+
+    #[zbus(property)]
+    fn loop_status(&self) -> fdo::Result<String> {
+        Err(fdo::Error::UnknownProperty(
+            "LoopStatus is unavailable".into(),
+        ))
+    }
+
+    #[zbus(property)]
+    fn shuffle(&self) -> fdo::Result<bool> {
+        Err(fdo::Error::UnknownProperty(
+            "Shuffle is unavailable".into(),
+        ))
+    }
+
     #[zbus(signal)]
     async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
 
@@ -280,6 +322,55 @@ impl Player {
             position,
         })
         .await
+    }
+
+    async fn open_uri(&self, uri: String) -> fdo::Result<()> {
+        self.target
+            .request(MethodCall::OpenUri { uri })
+            .await
+    }
+
+    #[zbus(property)]
+    async fn set_rate(&self, rate: f64) -> fdo::Result<()> {
+        if !rate.is_finite() {
+            return Err(fdo::Error::InvalidArgs(
+                "Rate must be finite".into(),
+            ));
+        }
+
+        self.target
+            .request(MethodCall::SetRate { rate })
+            .await
+    }
+
+    #[zbus(property)]
+    async fn set_volume(&self, volume: f64) -> fdo::Result<()> {
+        if !volume.is_finite() {
+            return Err(fdo::Error::InvalidArgs(
+                "Volume must be finite".into(),
+            ));
+        }
+
+        self.target
+            .request(MethodCall::SetVolume { volume })
+            .await
+    }
+
+    #[zbus(property)]
+    async fn set_loop_status(
+        &self,
+        loop_status: String,
+    ) -> fdo::Result<()> {
+        self.target
+            .request(MethodCall::SetLoopStatus { loop_status })
+            .await
+    }
+
+    #[zbus(property)]
+    async fn set_shuffle(&self, shuffle: bool) -> fdo::Result<()> {
+        self.target
+            .request(MethodCall::SetShuffle { shuffle })
+            .await
     }
 }
 

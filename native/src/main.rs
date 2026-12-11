@@ -53,15 +53,29 @@ enum ExtensionMessage {
 #[derive(Debug, Serialize)]
 #[serde(tag = "method", rename_all_fields = "camelCase")]
 enum MethodCall {
+    // Root interface methods.
+    Raise,
+    Quit,
+
+    // Player interface methods.
     Play,
     Pause,
     PlayPause,
     Next,
     Previous,
     Stop,
-    Raise,
     Seek { offset: i64 },
     SetPosition { track_id: String, position: i64 },
+    OpenUri { uri: String },
+
+    // Root interface property assignments.
+    SetFullscreen { fullscreen: bool },
+
+    // Player interface property assignments.
+    SetRate { rate: f64 },
+    SetVolume { volume: f64 },
+    SetLoopStatus { loop_status: String },
+    SetShuffle { shuffle: bool },
 }
 
 #[derive(Debug, Serialize)]
