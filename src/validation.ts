@@ -1,4 +1,4 @@
-import type { LoopStatus, ObjectPath } from "../mpris/types.ts";
+import type { LoopStatus, ObjectPath } from "./mpris/types.ts";
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
     return (

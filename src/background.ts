@@ -2,7 +2,7 @@ import type { PlayerState } from "./media/state.ts";
 import type { MprisSnapshot } from "./mpris/types.ts";
 import type { FirefoxRequest } from "./mpris/commands.ts";
 import type { RuntimeMessage } from "./bridge/protocol.ts";
-import type { MprisRequest } from "./bridge/validation.ts";
+import type { MprisRequest } from "./validation.ts";
 
 import { PlayerRegistry } from "./media/registry.ts";
 import { positionAt } from "./media/position.ts";

@@ -1,5 +1,5 @@
 import type { MprisSnapshot, SeekedSignal } from "../mpris/types.ts";
-import type { MprisRequest } from "./validation.ts";
+import { isMprisRequest, isRecord, isSafeInteger, type MprisRequest } from "../validation.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -71,3 +71,29 @@ export interface ReadyMessage {
 export type HostMessage =
     | ReadyMessage
     | RequestMessage;
+
+// Validators
+
+export function isRequestEnvelope(value: unknown): value is RequestEnvelope {
+    return (
+        isRecord(value)
+        && value.type === "mprisRequest"
+        && typeof value.requestId === "string"
+    );
+}
+
+export function isRequestMessage(value: RequestEnvelope): value is RequestMessage {
+    return (
+        isSafeInteger(value.playerId)
+        && value.playerId >= 0
+        && isMprisRequest(value.call)
+    );
+}
+
+export function isReadyMessage(value: unknown): boolean {
+    return (
+        isRecord(value)
+        && value.type === "ready"
+        && value.version === PROTOCOL_VERSION
+    );
+}

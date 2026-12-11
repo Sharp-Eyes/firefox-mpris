@@ -2,37 +2,25 @@ import type { PlayerState } from "../media/state.ts";
 import type { Microseconds, ObjectPath } from "./types.ts";
 
 import { serializePlayer } from "./snapshot.ts";
+import type { MprisRequest } from "../validation.ts";
 
 export class NotSupportedError extends Error {
     override name = "NotSupportedError";
 }
 
 // MPRIS method supported by Firefox media controller.
-export type FirefoxRequest =
-    | {
-        readonly method:
-            | "Play"
-            | "Pause"
-            | "PlayPause"
-            | "Stop"
-            | "Next"
-            | "Previous"
-            | "Raise"
-            | "Quit";
-    }
-    | {
-        readonly method: "Seek";
-        readonly offset: Microseconds;
-    }
-    | {
-        readonly method: "SetPosition";
-        readonly trackId: ObjectPath;
-        readonly position: Microseconds;
-    }
-    | {
-        readonly method: "OpenUri";
-        readonly uri: string;
-    };
+export type FirefoxRequest = Extract<MprisRequest, {
+    method:
+        | "Raise"
+        | "Play"
+        | "Pause"
+        | "PlayPause"
+        | "Next"
+        | "Previous"
+        | "Stop"
+        | "Seek"
+        | "SetPosition";
+}>
 
 // What we need to forward to Firefox's player.
 export type CommandPlan =
@@ -101,10 +89,6 @@ export function planFirefoxAction(
             return root.CanRaise
                 ? { action: "focus" }
                 : null;
-
-        case "Quit":
-        case "OpenUri":
-            return null;
 
         case "SetPosition": {
             if (!Number.isSafeInteger(call.position)) {
