@@ -1,13 +1,13 @@
 import type { PlayerState } from "./media/state.ts";
 import type { MprisSnapshot } from "./mpris/types.ts";
-import type { MprisMethodCall } from "./mpris/commands.ts";
+import type { FirefoxRequest } from "./mpris/commands.ts";
 import type { RuntimeMessage } from "./bridge/protocol.ts";
-import type { NativeMethodCall } from "./bridge/validation.ts";
+import type { MprisRequest } from "./bridge/validation.ts";
 
 import { PlayerRegistry } from "./media/registry.ts";
 import { positionAt } from "./media/position.ts";
 import { serializePlayer, seekedSignal } from "./mpris/snapshot.ts";
-import { executeMethod } from "./mpris/commands.ts";
+import { executeFirefoxRequest } from "./mpris/commands.ts";
 import { NativeConnection } from "./bridge/connection.ts";
 
 const api = browser.mediaControllers;
@@ -28,7 +28,7 @@ function initialiseNativeConnection() {
     }
 }
 
-function callMpris(tabId: TabId, call: NativeMethodCall): Promise<"dispatched" | "ignored"> {
+function dispatchMprisRequest(tabId: TabId, call: MprisRequest): Promise<"dispatched" | "ignored"> {
 
     switch (call.method) {
         case "Quit":
@@ -43,7 +43,7 @@ function callMpris(tabId: TabId, call: NativeMethodCall): Promise<"dispatched" |
             );
     }
 
-    return executeMethod(
+    return executeFirefoxRequest(
         registry.get(tabId),
         call,
         performance.now() / 1000,
@@ -51,7 +51,7 @@ function callMpris(tabId: TabId, call: NativeMethodCall): Promise<"dispatched" |
     );
 }
 
-const nativeConnection = new NativeConnection(initialiseNativeConnection, callMpris);
+const nativeConnection = new NativeConnection(initialiseNativeConnection, dispatchMprisRequest);
 
 let syncRequested = false;
 let syncTask: Promise<void> | undefined = undefined;
@@ -214,7 +214,7 @@ interface MediaDebug {
     getPlayer(tabId: number): PlayerState | undefined;
 
     listMprisPlayers(): Array<{playerId: TabId, snapshot: MprisSnapshot}>;
-    callMpris(tabId: TabId, call: MprisMethodCall): Promise<"dispatched" | "ignored">;
+    dispatchMprisRequest(tabId: TabId, call: FirefoxRequest): Promise<"dispatched" | "ignored">;
 
     requestSync(): Promise<void>;
 
@@ -236,7 +236,7 @@ globalThis.mediaDebug = {
     listPlayers,
     getPlayer: tabId => registry.get(tabId),
     listMprisPlayers,
-    callMpris,
+    dispatchMprisRequest,
     requestSync,
     command: async (tabId, action, position?) => {
         const player = registry.get(tabId);

@@ -7,8 +7,8 @@ export class NotSupportedError extends Error {
     override name = "NotSupportedError";
 }
 
-// Actual MPRIS method.
-export type MprisMethodCall =
+// MPRIS method supported by Firefox media controller.
+export type FirefoxRequest =
     | {
         readonly method:
             | "Play"
@@ -48,9 +48,9 @@ export type CommandPlan =
         readonly value: number;
     };
 
-export function planMethod(
+export function planFirefoxAction(
     state: PlayerState,
-    call: MprisMethodCall,
+    call: FirefoxRequest,
     now: number
 ): CommandPlan | null {
     const { root, player } = serializePlayer(state, now);
@@ -178,9 +178,9 @@ export function planMethod(
     }
 }
 
-export async function executeMethod(
+export async function executeFirefoxRequest(
     state: PlayerState | undefined,
-    call: MprisMethodCall,
+    call: FirefoxRequest,
     now: number,
     api: Pick<MediaControllerMethods, "command">
 ): Promise<"dispatched" | "ignored"> {
@@ -188,7 +188,7 @@ export async function executeMethod(
         return "ignored";
     }
 
-    const plan = planMethod(state, call, now);
+    const plan = planFirefoxAction(state, call, now);
 
     if (!plan) {
         return "ignored";

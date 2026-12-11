@@ -52,7 +52,7 @@ type Validator<T> = (value: unknown) => value is T;
 
 type ArgumentSchema = Record<string, Validator<unknown>>;
 
-const methodSchemas = {
+const requestSchemas = {
     Raise: {},
     Quit: {},
 
@@ -91,33 +91,34 @@ const methodSchemas = {
     }
 } satisfies Record<string, ArgumentSchema>;
 
-type MethodSchemas = typeof methodSchemas;
+type RequestSchemas = typeof requestSchemas;
 
-type MethodName = keyof MethodSchemas;
+type RequestName = keyof RequestSchemas;
 
 type Validated<V> = V extends Validator<infer T> ? T : never;
 
-export type NativeMethodCall = {
-    [M in MethodName]: {
+/** Request from MPRIS to Firefox. */
+export type MprisRequest = {
+    [M in RequestName]: {
         readonly method: M;
     } & {
-        readonly [K in keyof MethodSchemas[M]]: Validated<MethodSchemas[M][K]>;
+        readonly [K in keyof RequestSchemas[M]]: Validated<RequestSchemas[M][K]>;
     }
-}[MethodName];
+}[RequestName];
 
-function isMethodName(value: unknown): value is MethodName {
+function isRequestName(value: unknown): value is RequestName {
     return (
         typeof value === "string"
-        && Object.hasOwn(methodSchemas, value)
+        && Object.hasOwn(requestSchemas, value)
     );
 }
 
-export function isNativeMethodCall(value: unknown): value is NativeMethodCall {
-    if (!isRecord(value) || !isMethodName(value.method)) {
+export function isMprisRequest(value: unknown): value is MprisRequest {
+    if (!isRecord(value) || !isRequestName(value.method)) {
         return false;
     }
 
-    const schema: ArgumentSchema = methodSchemas[value.method];
+    const schema: ArgumentSchema = requestSchemas[value.method];
 
     return Object.entries(schema).every(
         ([key, validate]) => Object.hasOwn(value, key) && validate(value[key])

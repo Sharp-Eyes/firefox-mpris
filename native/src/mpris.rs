@@ -12,7 +12,7 @@ use zbus::{
     zvariant::{OwnedObjectPath, Value},
 };
 
-use crate::{MethodCall, MethodRequest, MethodResult};
+use crate::{MprisRequest, CommandRequest, RequestResult};
 
 const OBJECT_PATH: &str = "/org/mpris/MediaPlayer2";
 
@@ -82,16 +82,16 @@ impl Root {
     #[zbus(property)]
     async fn set_fullscreen(&self, fullscreen: bool) -> fdo::Result<()> {
         self.target
-            .request(MethodCall::SetFullscreen { fullscreen })
+            .request(MprisRequest::SetFullscreen { fullscreen })
             .await
     }
 
     async fn raise(&self) -> fdo::Result<()> {
-        self.target.request(MethodCall::Raise).await
+        self.target.request(MprisRequest::Raise).await
     }
 
     async fn quit(&self) -> fdo::Result<()> {
-        self.target.request(MethodCall::Quit).await
+        self.target.request(MprisRequest::Quit).await
     }
 }
 
@@ -277,27 +277,27 @@ impl Player {
     async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
 
     async fn play(&self) -> fdo::Result<()> {
-        self.target.request(MethodCall::Play).await
+        self.target.request(MprisRequest::Play).await
     }
 
     async fn pause(&self) -> fdo::Result<()> {
-        self.target.request(MethodCall::Pause).await
+        self.target.request(MprisRequest::Pause).await
     }
 
     async fn play_pause(&self) -> fdo::Result<()> {
-        self.target.request(MethodCall::PlayPause).await
+        self.target.request(MprisRequest::PlayPause).await
     }
 
     async fn next(&self) -> fdo::Result<()> {
-        self.target.request(MethodCall::Next).await
+        self.target.request(MprisRequest::Next).await
     }
 
     async fn previous(&self) -> fdo::Result<()> {
-        self.target.request(MethodCall::Previous).await
+        self.target.request(MprisRequest::Previous).await
     }
 
     async fn stop(&self) -> fdo::Result<()> {
-        self.target.request(MethodCall::Stop).await
+        self.target.request(MprisRequest::Stop).await
     }
 
     async fn seek(&self, offset: i64) -> fdo::Result<()> {
@@ -307,7 +307,7 @@ impl Player {
             ));
         }
 
-        self.target.request(MethodCall::Seek { offset }).await
+        self.target.request(MprisRequest::Seek { offset }).await
     }
 
     async fn set_position(&self, track_id: OwnedObjectPath, position: i64) -> fdo::Result<()> {
@@ -317,7 +317,7 @@ impl Player {
             ));
         }
 
-        self.target.request(MethodCall::SetPosition {
+        self.target.request(MprisRequest::SetPosition {
             track_id: track_id.as_str().to_owned(),
             position,
         })
@@ -326,7 +326,7 @@ impl Player {
 
     async fn open_uri(&self, uri: String) -> fdo::Result<()> {
         self.target
-            .request(MethodCall::OpenUri { uri })
+            .request(MprisRequest::OpenUri { uri })
             .await
     }
 
@@ -339,7 +339,7 @@ impl Player {
         }
 
         self.target
-            .request(MethodCall::SetRate { rate })
+            .request(MprisRequest::SetRate { rate })
             .await
     }
 
@@ -352,7 +352,7 @@ impl Player {
         }
 
         self.target
-            .request(MethodCall::SetVolume { volume })
+            .request(MprisRequest::SetVolume { volume })
             .await
     }
 
@@ -362,14 +362,14 @@ impl Player {
         loop_status: String,
     ) -> fdo::Result<()> {
         self.target
-            .request(MethodCall::SetLoopStatus { loop_status })
+            .request(MprisRequest::SetLoopStatus { loop_status })
             .await
     }
 
     #[zbus(property)]
     async fn set_shuffle(&self, shuffle: bool) -> fdo::Result<()> {
         self.target
-            .request(MethodCall::SetShuffle { shuffle })
+            .request(MprisRequest::SetShuffle { shuffle })
             .await
     }
 }
@@ -377,15 +377,15 @@ impl Player {
 #[derive(Clone)]
 struct CommandTarget {
     player_id: u64,
-    commands: mpsc::Sender<MethodRequest>,
+    commands: mpsc::Sender<CommandRequest>,
 }
 
 impl CommandTarget {
-    async fn request(&self, call: MethodCall) -> fdo::Result<()> {
+    async fn request(&self, call: MprisRequest) -> fdo::Result<()> {
         let (reply, response) = oneshot::channel();
 
         self.commands
-            .try_send(MethodRequest {
+            .try_send(CommandRequest {
                 player_id: self.player_id,
                 call,
                 reply,
@@ -398,8 +398,8 @@ impl CommandTarget {
             .map_err(|_| fdo::Error::Failed("Response channel closed".into()))?;
 
         match result {
-            MethodResult::Dispatched | MethodResult::Ignored => Ok(()),
-            MethodResult::Failed { error } => Err(fdo::Error::Failed(error)),
+            RequestResult::Dispatched | RequestResult::Ignored => Ok(()),
+            RequestResult::Failed { error } => Err(fdo::Error::Failed(error)),
         }
     }
 }
@@ -414,7 +414,7 @@ pub async fn register(
     instance_id: &str,
     player_id: u64,
     snapshot: Snapshot,
-    commands: mpsc::Sender<MethodRequest>,
+    commands: mpsc::Sender<CommandRequest>,
 ) -> zbus::Result<Connection> {
     let instance_id = instance_id.replace('-', "_");
 

@@ -1,5 +1,5 @@
 import type { MprisSnapshot, SeekedSignal } from "../mpris/types.ts";
-import type { NativeMethodCall } from "./validation.ts";
+import type { MprisRequest } from "./validation.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -24,8 +24,8 @@ export interface PlayerRemovedMessage {
     readonly playerId: number;
 }
 
-export type MethodResultMessage = {
-    readonly type: "methodResult";
+export type RequestResultMessage = {
+    readonly type: "requestResult";
     readonly requestId: string;
 } & (
     | {
@@ -41,7 +41,7 @@ export type MethodResultMessage = {
 export type RuntimeMessage =
     | PlayerUpdatedMessage
     | PlayerRemovedMessage
-    | MethodResultMessage;
+    | RequestResultMessage;
 
 /** All outbound message types. */ 
 export type ExtensionMessage =
@@ -50,16 +50,16 @@ export type ExtensionMessage =
 
 // Inbound messages.
 
-export interface MethodCallEnvelope {
+export interface RequestEnvelope {
     readonly type: "methodCall";
     readonly requestId: string;
     readonly playerId?: unknown;
     readonly call?: unknown;
 }
 
-export interface MethodCallMessage extends MethodCallEnvelope {
+export interface RequestMessage extends RequestEnvelope {
     readonly playerId: number;
-    readonly call: NativeMethodCall;
+    readonly call: MprisRequest;
 }
 
 export interface ReadyMessage {
@@ -70,4 +70,4 @@ export interface ReadyMessage {
 /** All inbound message types. */
 export type HostMessage =
     | ReadyMessage
-    | MethodCallMessage;
+    | RequestMessage;

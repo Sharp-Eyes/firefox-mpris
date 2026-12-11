@@ -1,28 +1,28 @@
-import type { MprisMethodCall } from "../mpris/commands.ts";
+import type { FirefoxRequest } from "../mpris/commands.ts";
 import type {
     HelloMessage,
-    MethodCallEnvelope,
-    MethodCallMessage,
-    MethodResultMessage,
+    RequestEnvelope,
+    RequestMessage,
+    RequestResultMessage,
     RuntimeMessage
 } from "./protocol.ts";
 
 import { PROTOCOL_VERSION } from "./protocol.ts";
-import { isNativeMethodCall, isRecord, isSafeInteger, type NativeMethodCall } from "./validation.ts";
+import { isMprisRequest, isRecord, isSafeInteger, type MprisRequest } from "./validation.ts";
 
-export function isMethodCallEnvelope(value: unknown): value is MethodCallEnvelope {
+export function isRequestEnvelope(value: unknown): value is RequestEnvelope {
     return (
         isRecord(value)
-        && value.type === "methodCall"
+        && value.type === "mprisRequest"
         && typeof value.requestId === "string"
     );
 }
 
-export function isMethodCallMessage(value: MethodCallEnvelope): value is MethodCallMessage {
+export function isRequestMessage(value: RequestEnvelope): value is RequestMessage {
     return (
         isSafeInteger(value.playerId)
         && value.playerId >= 0
-        && isNativeMethodCall(value.call)
+        && isMprisRequest(value.call)
     );
 }
 
@@ -41,20 +41,20 @@ export class NativeConnection {
     private ready = false;
 
     private readonly onReady: () => void;
-    private readonly onMethodCall: (
+    private readonly onRequest: (
         playerId: number,
-        call: NativeMethodCall
+        call: MprisRequest
     ) => Promise<"dispatched" | "ignored">;
 
     constructor(
         onReady: () => void,
-        onMethodCall: (
+        onRequest: (
             playerId: number,
-            call: NativeMethodCall
+            call: MprisRequest
         ) => Promise<"dispatched" | "ignored">
     ) {
         this.onReady = onReady;
-        this.onMethodCall = onMethodCall;
+        this.onRequest = onRequest;
     }
 
     get status(): "disconnected" | "connecting" | "ready" {
@@ -131,16 +131,16 @@ export class NativeConnection {
             return;
         }
 
-        if (!isMethodCallEnvelope(message)) {
+        if (!isRequestEnvelope(message)) {
             console.error("[MPRIS Bridge] Invalid message", message);
             return;
         }
 
-        if (!isMethodCallMessage(message)) {
+        if (!isRequestMessage(message)) {
             console.error("[MPRIS Bridge] Invalid method call", message);
 
             this.send({
-                type: "methodResult",
+                type: "requestResult",
                 requestId: message.requestId,
                 status: "failed",
                 error: "Invalid method call"
@@ -149,7 +149,7 @@ export class NativeConnection {
             return;
         }
 
-        void this.handleMethodCall(message);
+        void this.handleRequest(message);
     }
 
     send(message: RuntimeMessage): void {
@@ -166,30 +166,30 @@ export class NativeConnection {
         }
     }
 
-    private async handleMethodCall(message: MethodCallMessage): Promise<void> {
+    private async handleRequest(message: RequestMessage): Promise<void> {
         const port = this.port;
 
         if (!port) {
             return;
         }
 
-        let result: MethodResultMessage;
+        let result: RequestResultMessage;
 
         try {
-            const status = await this.onMethodCall(
+            const status = await this.onRequest(
                 message.playerId,
                 message.call
             );
 
             result = {
-                type: "methodResult",
+                type: "requestResult",
                 requestId: message.requestId,
                 status
             };
 
         } catch (error) {
             result = {
-                type: "methodResult",
+                type: "requestResult",
                 requestId: message.requestId,
                 status: "failed",
                 error: error instanceof Error

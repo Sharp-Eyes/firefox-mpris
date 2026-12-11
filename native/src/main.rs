@@ -16,7 +16,7 @@ const PROTOCOL_VERSION: u32 = 1;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
-enum MethodResult {
+enum RequestResult {
     Dispatched,
     Ignored,
     Failed { error: String },
@@ -41,18 +41,18 @@ enum ExtensionMessage {
     PlayerRemoved {
         player_id: u64,
     },
-    MethodResult {
+    RequestResult {
         request_id: String,
 
         #[serde(flatten)]
-        result: MethodResult,
+        result: RequestResult,
     },
 }
 
 // Outbound messages.
 #[derive(Debug, Serialize)]
 #[serde(tag = "method", rename_all_fields = "camelCase")]
-enum MethodCall {
+enum MprisRequest {
     // Root interface methods.
     Raise,
     Quit,
@@ -88,23 +88,23 @@ enum HostMessage {
     Ready {
         version: u32,
     },
-    MethodCall {
+    MprisRequest {
         request_id: String,
         player_id: u64,
-        call: MethodCall,
+        call: MprisRequest,
     },
 }
 
-struct MethodRequest {
+struct CommandRequest {
     player_id: u64,
-    call: MethodCall,
-    reply: oneshot::Sender<MethodResult>,
+    call: MprisRequest,
+    reply: oneshot::Sender<RequestResult>,
 }
 
 async fn run_players(
     instance_id: String,
     mut updates: mpsc::UnboundedReceiver<ExtensionMessage>,
-    commands: mpsc::Sender<MethodRequest>,
+    commands: mpsc::Sender<CommandRequest>,
 ) -> io::Result<()> {
     let mut players = HashMap::<u64, Connection>::new();
 
@@ -141,7 +141,7 @@ async fn run_players(
                 }
             }
 
-            ExtensionMessage::Hello { .. } | ExtensionMessage::MethodResult { .. } => {
+            ExtensionMessage::Hello { .. } | ExtensionMessage::RequestResult { .. } => {
                 unreachable!("Not a player update");
             }
         }
@@ -185,12 +185,12 @@ async fn main() -> io::Result<()> {
 
     eprintln!("[Firefox MPRIS/Native] Connected: {instance_id}");
 
-    let (commands_tx, mut commands_rx) = mpsc::channel::<MethodRequest>(32);
+    let (commands_tx, mut commands_rx) = mpsc::channel::<CommandRequest>(32);
     let (updates_tx, updates_rx) = mpsc::unbounded_channel();
 
     let mut player_task = tokio::spawn(run_players(instance_id, updates_rx, commands_tx));
 
-    let mut pending = HashMap::<String, oneshot::Sender<MethodResult>>::new();
+    let mut pending = HashMap::<String, oneshot::Sender<RequestResult>>::new();
 
     let mut next_request_id = 0u64;
 
@@ -212,7 +212,7 @@ async fn main() -> io::Result<()> {
                     }
 
                     if pending.len() >= 64 {
-                        let _ = request.reply.send(MethodResult::Failed {
+                        let _ = request.reply.send(RequestResult::Failed {
                             error: "Too many pending requests".into(),
                         });
 
@@ -223,7 +223,7 @@ async fn main() -> io::Result<()> {
                     let request_id = next_request_id.to_string();
 
                     pending.insert(request_id.clone(), request.reply);
-                    let method_call = HostMessage::MethodCall {
+                    let method_call = HostMessage::MprisRequest {
                         request_id,
                         player_id: request.player_id,
                         call: request.call,
@@ -243,7 +243,7 @@ async fn main() -> io::Result<()> {
         };
 
         match message {
-            ExtensionMessage::MethodResult { request_id, result } => {
+            ExtensionMessage::RequestResult { request_id, result } => {
                 if let Some(reply) = pending.remove(&request_id) {
                     let _ = reply.send(result);
                 }
